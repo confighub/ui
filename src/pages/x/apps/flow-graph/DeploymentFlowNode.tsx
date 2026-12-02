@@ -12,7 +12,7 @@ import AddIcon from '@mui/icons-material/Add';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 
 import type { ComponentDeployment } from '../componentTypes';
-import { changeSetLabel, changeSetUnitIds, isChangeSetOpenHere } from '../changeSets';
+import { changeSetLabel, isChangeSetOpenHere } from '../changeSets';
 import { componentTheme, LIVE_TONE_COLOR } from '../componentTheme';
 import { formatRelative } from '@/utility/date-format';
 import { parseGateName } from '@/utility/name-format-functions';
@@ -1335,20 +1335,20 @@ export const DeploymentFlowNode = memo(({ data }: NodeProps<DeploymentFlowNodeDa
     action: 'Review the warnings',
   };
 
-  // ChangeSets: open on a unit here, or closed with nothing changed here since.
-  // A slug is too long for the face, which counts them only when there are
-  // several; the peek names each with the first line of its Description.
-  const changeSets = deployment.changeSets ?? [];
+  // ChangeSets open on a unit here. A closed ChangeSet gets no chip; the
+  // side pane still lists it. A slug is too long for the face, which counts
+  // them only when there are several; the peek names each with the first
+  // line of its Description.
+  const changeSets = (deployment.changeSets ?? []).filter(isChangeSetOpenHere);
   const showChangeSetChip = showConfig && changeSets.length > 0;
-  const anyChangeSetOpen = changeSets.some(isChangeSetOpenHere);
   const changeSetSpec: PeekSpec = {
     tab: 'changeset',
-    eyebrow: `ChangeSet · ${anyChangeSetOpen ? 'open' : 'closed'}`,
+    eyebrow: 'ChangeSet · open',
     lines: changeSets.flatMap((cs) => {
-      const units = changeSetUnitIds(cs).length;
+      const units = cs.openUnitIds.length;
       const firstLine = cs.changeSet?.Description?.split('\n')[0]?.trim();
       return [
-        `${changeSetLabel(cs, deployment.slug)} · ${isChangeSetOpenHere(cs) ? 'open' : 'closed'} on ${units} unit${units === 1 ? '' : 's'}`,
+        `${changeSetLabel(cs, deployment.slug)} · open on ${units} unit${units === 1 ? '' : 's'}`,
         ...(firstLine ? [firstLine] : []),
       ];
     }),
@@ -1394,7 +1394,7 @@ export const DeploymentFlowNode = memo(({ data }: NodeProps<DeploymentFlowNodeDa
     <>
       {showChangeSetChip && (
         <StatusChipWithPeek
-          tone={anyChangeSetOpen ? 'progress' : 'neutral'}
+          tone="progress"
           leading={<ChangeSetIcon />}
           label="ChangeSet"
           meta={changeSets.length > 1 ? `${changeSets.length}` : undefined}

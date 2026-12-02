@@ -404,8 +404,10 @@ unchanged; Components is the second caller, passing `ComponentNavItem[]`
 ### Tree items are Components
 
 - **Leaves.** Each tree item is one Component ENTITY (`ComponentNavItem`:
-  `id`, `slug`, the Component's own `labels`, `owner`, and its `spaces` on
-  the page). `buildComponentNavItems` makes one item per Component in
+  `id`, `slug`, the Component's own `labels`, `owner`, its change rules
+  (`requireChangeWorkflow`, `requireChangeTracking`,
+  `allowedChangeWorkflowIds`), the Component it was cloned from (`upstream`),
+  and its `spaces` on the page). `buildComponentNavItems` makes one item per Component in
   `useComponentSlugs().componentById`, sorted by Slug, so a Component with
   no variants (no Spaces) is in the tree too. `GroupNavPanel`'s `leaf` prop
   adds each item as its own node one level below the last grouping level
@@ -418,16 +420,33 @@ unchanged; Components is the second caller, passing `ComponentNavItem[]`
   group tree uses it (`GroupNavPanel`, so also the Unit list, and the
   Resource Explorer and View Explorer group panels).
 - **Levels are properties of the Component, never of a Space.** A level is
-  `Labels.Owner` (the owner rule below), any other `Labels.<key>` (the
-  Component's own label), or a status roll-up (`UpgradeNeeded`,
-  `UnreleasedChanges`, `Gated`: "Yes" when the sum of that summary count
-  over the Component's Spaces is above zero, the same sums as
-  `buildOverviewData`; `''` until the summary query has loaded). So a
-  Component is in exactly one place in the tree. Default levels
-  (`COMPONENT_DEFAULT_LEVELS`, no saved view or a view with no GroupBy):
-  `['Labels.Owner']`.
-- **Level picker.** `COMPONENT_CATALOG` offers the "Status & health" fields
-  plus a dynamic "Labels" section: every Component label key on the page,
+  one of these, so a Component is in exactly one place in the tree:
+  - `Labels.Owner` (the owner rule below), or any other `Labels.<key>` (the
+    Component's own label).
+  - A status roll-up: `UpgradeNeeded`, `UnreleasedChanges`, `Gated` and
+    `Warned` ("Warnings"). "Yes" when the sum of that summary count
+    (`UpgradableUnitCount`, `UnreleasedUnitCount`, `GatedUnitCount`,
+    `WarnedUnitCount`) over the Component's Spaces is above zero, the same
+    sums as `buildOverviewData`; `''` until the summary query has loaded.
+  - A change rule of the Component: `RequireChangeWorkflow` ("Workflow
+    required") and `RequireChangeTracking` ("Change tracking required"),
+    "Yes" or "No"; and `AllowedChangeWorkflows` ("Allowed workflows"), the
+    slugs of `AllowedChangeWorkflowIDs`, sorted and joined with ", ", or
+    "Any workflow" when it names none. The slugs come from the org-wide
+    ChangeWorkflow list (`useChangeWorkflowNames`), which the page reads only
+    while this level is in use; the level is `''` until that list loads, and
+    when it fails to load, because then nothing was read. A workflow the
+    loaded list does not hold is "Unknown workflow", never its id.
+  - `UpstreamComponent` ("Upstream component"): the Slug of the Component
+    named by `UpstreamComponentID`, `''` for a Component that is not a
+    clone, and "Unknown component" when the Component list does not hold
+    it (deleted, or not visible to the user).
+
+  Default levels (`COMPONENT_DEFAULT_LEVELS`, no saved view or a view with
+  no GroupBy): `['Labels.Owner']`.
+- **Level picker.** `COMPONENT_CATALOG` offers "Status & health" (the
+  roll-ups), "Changes" (the change rules) and "Clone & Upstream" (Upstream
+  component), plus a dynamic "Labels" section: every Component label key on the page,
   and `Owner` always (its value can come from the Spaces), less `Variant`
   (`getComponentLabelKeys`). The count badge of a key is the number of
   Components with a value for it (`getComponentLabelKeyCounts`; for
@@ -730,8 +749,10 @@ Space→View cascade). Accepted, same as the Unit list.
 
 `COMPONENT_CATALOG` (`componentGroupFields.ts`) offers only properties of the
 Component: `Labels.<key>` (dynamic — every Component label key on the page,
-plus `Owner` always, less `Variant`), `UpgradeNeeded`, `UnreleasedChanges`,
-and `Gated`. A Space property (its Release target, its Variant, any Space
+plus `Owner` always, less `Variant`), the roll-ups `UpgradeNeeded`,
+`UnreleasedChanges`, `Gated` and `Warned`, the change rules
+`RequireChangeWorkflow`, `AllowedChangeWorkflows` and `RequireChangeTracking`,
+and `UpstreamComponent`. A Space property (its Release target, its Variant, any Space
 label, its Slug) can differ between the Spaces of one Component, and would
 put one Component in several places in the tree, so none is offered.
 **Base vs. Deployment** and toolchain are not offered either: the nav tree
@@ -746,7 +767,8 @@ edits its levels):
 |---|---|
 | `Labels.Owner` | Kept. Reads the Owner rule (Component label, else the Owner all Spaces share, else empty). |
 | Any other `Labels.<key>` | Kept. Reads the Component's own label `<key>`. |
-| `UpgradeNeeded`, `UnreleasedChanges`, `Gated` | Kept. Roll-ups of the Component's Spaces. |
+| `UpgradeNeeded`, `UnreleasedChanges`, `Gated`, `Warned` | Kept. Roll-ups of the Component's Spaces. |
+| `RequireChangeWorkflow`, `AllowedChangeWorkflows`, `RequireChangeTracking`, `UpstreamComponent` | Kept. The Component's own fields. |
 | `Component` | Dropped — the Component is the leaf. |
 | `ReleaseTarget` | Dropped — a Space property. |
 | `Labels.Variant` | Dropped — names one Space of a Component. |

@@ -95,6 +95,21 @@ export const FunctionDetailsDrawer = ({
               <Typography variant='caption' color='text.secondary' sx={{ display: 'block' }}>
                 {param.Description || 'No description provided'}
               </Typography>
+              {param.DefaultValue && (
+                <Typography
+                  variant='caption'
+                  color='text.secondary'
+                  sx={{ display: 'block', mt: 0.5 }}
+                >
+                  Default:{' '}
+                  <Box
+                    component='code'
+                    sx={{ fontFamily: 'monospace', textTransform: 'none' }}
+                  >
+                    {param.DefaultValue}
+                  </Box>
+                </Typography>
+              )}
               {param.Example && (
                 <Typography
                   variant='caption'

@@ -645,7 +645,7 @@ test('a Space passed over is in failuresBySpace in the server words, and the ben
   const summary = summarisePromote(
     {
       Spaces: [
-        { SpaceID: BASE_SPACE_ID, SpaceSlug: 'base', Action: 'Skipped', Reason: 'ChangeOrderSpace' },
+        { SpaceID: BASE_SPACE_ID, SpaceSlug: 'base', Action: 'Skipped', Reason: 'Origin' },
         {
           SpaceID: 'qa-1',
           SpaceSlug: 'qa',

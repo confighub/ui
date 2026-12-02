@@ -5,7 +5,8 @@
  * Pure logic backing the Components page's left-nav grouping. The tree's
  * leaves are Component entities (`ComponentNavItem`, `componentIndex.ts`),
  * and every grouping level is a property of the Component: one of its own
- * labels (`Labels.Owner` reads the owner rule of `componentOwner.ts`), or a
+ * labels (`Labels.Owner` reads the owner rule of `componentOwner.ts`), one of
+ * its own fields (its change rules, the Component it was cloned from), or a
  * roll-up of its Spaces' status. See `ui/docs/dev/components.md`
  * ("Navigation tree") for the leaf rule, the `?app=` vs `?group=` rule, and
  * how saved levels that name Space fields are read (`normalizeComponentLevels`).
@@ -15,6 +16,7 @@ import type { FieldIconKey } from '@/components/query-builder/field-icons';
 import type { GroupableCategory, GroupableFieldCatalog } from '@/components/group-nav';
 import { EMPTY_GROUP_VALUE } from '@/components/group-nav/groupOrder';
 import type { ExtendedSpaceRead } from '@confighub/rtk-query';
+import type { ChangeWorkflowNames } from '@/pages/change-orders/useChangeWorkflowNames';
 
 import { LABEL_DEPARTMENT, LABEL_OWNER, LABEL_REGION, LABEL_STAGE, LABEL_VARIANT } from './componentData';
 import type { ComponentNavItem } from './componentIndex';
@@ -43,10 +45,40 @@ const LABEL_PREFIX = 'Labels.';
 const UPGRADE_NEEDED_FIELD = 'UpgradeNeeded';
 const UNRELEASED_CHANGES_FIELD = 'UnreleasedChanges';
 const GATED_FIELD = 'Gated';
+const WARNED_FIELD = 'Warned';
+const REQUIRE_CHANGE_WORKFLOW_FIELD = 'RequireChangeWorkflow';
+const ALLOWED_CHANGE_WORKFLOWS_FIELD = 'AllowedChangeWorkflows';
+const REQUIRE_CHANGE_TRACKING_FIELD = 'RequireChangeTracking';
+const UPSTREAM_COMPONENT_FIELD = 'UpstreamComponent';
+
+/** The value of `AllowedChangeWorkflows` for a Component that names no
+ * workflow: it allows every one. */
+const ANY_WORKFLOW = 'Any workflow';
+/** The name of an allowed workflow the ChangeWorkflow list does not hold. */
+const UNKNOWN_WORKFLOW = 'Unknown workflow';
+/** The name of an upstream Component the Component list does not hold. */
+const UNKNOWN_COMPONENT = 'Unknown component';
 
 /** Status roll-up levels: "Yes" when any of the Component's Spaces has a
- * Unit in that state. */
-const STATUS_FIELDS: ReadonlySet<string> = new Set([UPGRADE_NEEDED_FIELD, UNRELEASED_CHANGES_FIELD, GATED_FIELD]);
+ * Unit in that state. They read the summary counts. */
+const STATUS_FIELDS: ReadonlySet<string> = new Set([
+  UPGRADE_NEEDED_FIELD,
+  UNRELEASED_CHANGES_FIELD,
+  GATED_FIELD,
+  WARNED_FIELD,
+]);
+
+/** Levels that read the Component's own fields, not its Spaces. */
+const COMPONENT_OWN_FIELDS: ReadonlySet<string> = new Set([
+  REQUIRE_CHANGE_WORKFLOW_FIELD,
+  ALLOWED_CHANGE_WORKFLOWS_FIELD,
+  REQUIRE_CHANGE_TRACKING_FIELD,
+  UPSTREAM_COMPONENT_FIELD,
+]);
+
+/** The level that needs the ChangeWorkflow names (`workflowSlugById`). The
+ * page reads the workflow list only while this level is in use. */
+export const COMPONENT_WORKFLOW_LEVEL = ALLOWED_CHANGE_WORKFLOWS_FIELD;
 
 /** `Labels.<key>` levels that are dropped although they look like labels:
  * Variant names one Space of a Component, never the Component. */
@@ -56,16 +88,29 @@ const COMPONENT_FIELD_LABELS: Record<string, string> = {
   [UPGRADE_NEEDED_FIELD]: 'Upgrade needed',
   [UNRELEASED_CHANGES_FIELD]: 'Unreleased changes',
   [GATED_FIELD]: 'Gated',
+  [WARNED_FIELD]: 'Warnings',
+  [REQUIRE_CHANGE_WORKFLOW_FIELD]: 'Workflow required',
+  [ALLOWED_CHANGE_WORKFLOWS_FIELD]: 'Allowed workflows',
+  [REQUIRE_CHANGE_TRACKING_FIELD]: 'Change tracking required',
+  [UPSTREAM_COMPONENT_FIELD]: 'Upstream component',
 };
+
+function catalogFields(fields: readonly string[]) {
+  return fields.map((field) => ({ field, label: COMPONENT_FIELD_LABELS[field] }));
+}
 
 const COMPONENT_STATIC_CATEGORIES: GroupableCategory[] = [
   {
     header: 'Status & health',
-    fields: [
-      { field: UPGRADE_NEEDED_FIELD, label: COMPONENT_FIELD_LABELS[UPGRADE_NEEDED_FIELD] },
-      { field: UNRELEASED_CHANGES_FIELD, label: COMPONENT_FIELD_LABELS[UNRELEASED_CHANGES_FIELD] },
-      { field: GATED_FIELD, label: COMPONENT_FIELD_LABELS[GATED_FIELD] },
-    ],
+    fields: catalogFields([UPGRADE_NEEDED_FIELD, UNRELEASED_CHANGES_FIELD, GATED_FIELD, WARNED_FIELD]),
+  },
+  {
+    header: 'Changes',
+    fields: catalogFields([REQUIRE_CHANGE_WORKFLOW_FIELD, ALLOWED_CHANGE_WORKFLOWS_FIELD, REQUIRE_CHANGE_TRACKING_FIELD]),
+  },
+  {
+    header: 'Clone & Upstream',
+    fields: catalogFields([UPSTREAM_COMPONENT_FIELD]),
   },
 ];
 
@@ -108,6 +153,11 @@ export const COMPONENT_ICON_MAP: Partial<Record<string, FieldIconKey>> = {
   // "Gated" is a locked term in this feature (node status); reuse the
   // check-style icon already in the Unit catalog's icon set.
   [GATED_FIELD]: 'checkResult',
+  [WARNED_FIELD]: 'warnings',
+  [REQUIRE_CHANGE_WORKFLOW_FIELD]: 'changeWorkflow',
+  [ALLOWED_CHANGE_WORKFLOWS_FIELD]: 'changeWorkflow',
+  [REQUIRE_CHANGE_TRACKING_FIELD]: 'changeTracking',
+  [UPSTREAM_COMPONENT_FIELD]: 'upstreamComponent',
   ...Object.fromEntries(
     Object.entries(SPECIAL_LABEL_ICONS).map(([label, icon]) => [`${LABEL_PREFIX}${label}`, icon]),
   ),
@@ -118,7 +168,7 @@ export const COMPONENT_ICON_MAP: Partial<Record<string, FieldIconKey>> = {
 // ============================================================================
 
 function isComponentLevel(level: string): boolean {
-  if (STATUS_FIELDS.has(level)) return true;
+  if (STATUS_FIELDS.has(level) || COMPONENT_OWN_FIELDS.has(level)) return true;
   if (!level.startsWith(LABEL_PREFIX)) return false;
   const key = level.slice(LABEL_PREFIX.length);
   return key !== '' && !DROPPED_LABEL_KEYS.has(key);
@@ -132,6 +182,7 @@ function isComponentLevel(level: string): boolean {
  * - `Labels.Owner` stays, and reads the Component's owner.
  * - Every other `Labels.<key>` stays, and reads the Component's own label.
  * - The status levels stay, as roll-ups of the Component's Spaces.
+ * - The levels of the Component's own fields stay.
  * - `Component` (the leaf), `ReleaseTarget` and `Labels.Variant` (Space
  *   properties), and any other key (for example `Space`) are dropped.
  * - A repeated level is kept once, at its first position.
@@ -159,19 +210,51 @@ export interface ComponentGroupValueContext {
    * yet", so callers get `''` (renders `(empty)`) instead.
    */
   isSummaryLoaded: boolean;
+  /**
+   * The slug of each ChangeWorkflow by ChangeWorkflowID, for
+   * `AllowedChangeWorkflows`. `null` until the list has loaded, and when it
+   * failed (see `workflowSlugsForGrouping`): nothing was read, so the level
+   * reads `''` rather than "Unknown workflow", which means the list was read
+   * and does not hold that workflow.
+   */
+  workflowSlugById: ReadonlyMap<string, string> | null;
+}
+
+/** The `workflowSlugById` for what the ChangeWorkflow lookup found. */
+export function workflowSlugsForGrouping(
+  names: Pick<ChangeWorkflowNames, 'byId' | 'isLoading' | 'failed'>,
+): ReadonlyMap<string, string> | null {
+  return names.isLoading || names.failed ? null : names.byId;
+}
+
+function yesNo(value: boolean): string {
+  return value ? 'Yes' : 'No';
 }
 
 function rollUp(item: ComponentNavItem, count: (space: ExtendedSpaceRead) => number | undefined): string {
   const total = item.spaces.reduce((sum, space) => sum + (count(space) ?? 0), 0);
-  return total > 0 ? 'Yes' : 'No';
+  return yesNo(total > 0);
+}
+
+/** The allowed workflows by slug, sorted (the IDs are a set), or
+ * "Any workflow" when the Component names none. */
+function allowedWorkflows(item: ComponentNavItem, workflowSlugById: ReadonlyMap<string, string> | null): string {
+  if (item.allowedChangeWorkflowIds.length === 0) return ANY_WORKFLOW;
+  if (!workflowSlugById) return '';
+  const names = new Set(item.allowedChangeWorkflowIds.map((id) => workflowSlugById.get(id) ?? UNKNOWN_WORKFLOW));
+  return Array.from(names)
+    .sort((a, b) => a.localeCompare(b))
+    .join(', ');
 }
 
 /**
  * The value of a grouping level for one Component. `Labels.Owner` is the
  * owner rule's result; any other `Labels.<key>` is the Component's own label;
  * a status level is "Yes" when the sum of that count over the Component's
- * Spaces is above zero (the same sums as `buildOverviewData`). `''` means no
- * value, shown as `(empty)`.
+ * Spaces is above zero (the same sums as `buildOverviewData`); the change
+ * rules are the Component's own flags and allowed workflows; and
+ * `UpstreamComponent` is the slug of the Component it was cloned from. `''`
+ * means no value, shown as `(empty)`.
  */
 export function getComponentGroupValue(
   item: ComponentNavItem,
@@ -187,6 +270,17 @@ export function getComponentGroupValue(
       return ctx.isSummaryLoaded ? rollUp(item, (s) => s.UnreleasedUnitCount) : '';
     case GATED_FIELD:
       return ctx.isSummaryLoaded ? rollUp(item, (s) => s.GatedUnitCount) : '';
+    case WARNED_FIELD:
+      return ctx.isSummaryLoaded ? rollUp(item, (s) => s.WarnedUnitCount) : '';
+    case REQUIRE_CHANGE_WORKFLOW_FIELD:
+      return yesNo(item.requireChangeWorkflow);
+    case REQUIRE_CHANGE_TRACKING_FIELD:
+      return yesNo(item.requireChangeTracking);
+    case ALLOWED_CHANGE_WORKFLOWS_FIELD:
+      return allowedWorkflows(item, ctx.workflowSlugById);
+    case UPSTREAM_COMPONENT_FIELD:
+      if (!item.upstream) return '';
+      return item.upstream.slug ?? UNKNOWN_COMPONENT;
     default:
       if (column.startsWith(LABEL_PREFIX)) {
         return item.labels[column.slice(LABEL_PREFIX.length)] ?? '';

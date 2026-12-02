@@ -1,18 +1,21 @@
 // Copyright (C) ConfigHub, Inc.
 // SPDX-License-Identifier: MIT
 
+import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
 import BusinessOutlined from '@mui/icons-material/BusinessOutlined';
 import CalendarTodayOutlined from '@mui/icons-material/CalendarTodayOutlined';
 import CategoryOutlined from '@mui/icons-material/CategoryOutlined';
 import ChangeHistoryOutlined from '@mui/icons-material/ChangeHistoryOutlined';
 import CheckBoxOutlined from '@mui/icons-material/CheckBoxOutlined';
 import CodeOutlined from '@mui/icons-material/CodeOutlined';
+import ContentCopyOutlined from '@mui/icons-material/ContentCopyOutlined';
 import DescriptionOutlined from '@mui/icons-material/DescriptionOutlined';
 import FactCheckOutlined from '@mui/icons-material/FactCheckOutlined';
 import FilterAltOutlined from '@mui/icons-material/FilterAltOutlined';
 import FlashOnOutlined from '@mui/icons-material/FlashOnOutlined';
 import FolderOutlined from '@mui/icons-material/FolderOutlined';
 import FunctionsOutlined from '@mui/icons-material/FunctionsOutlined';
+import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
 import LabelOutlined from '@mui/icons-material/LabelOutlined';
 import LayersOutlined from '@mui/icons-material/LayersOutlined';
 import LocalOfferOutlined from '@mui/icons-material/LocalOfferOutlined';
@@ -26,6 +29,7 @@ import TrendingUpOutlined from '@mui/icons-material/TrendingUpOutlined';
 import UpdateOutlined from '@mui/icons-material/UpdateOutlined';
 import VerifiedUserOutlined from '@mui/icons-material/VerifiedUserOutlined';
 import VisibilityOffOutlined from '@mui/icons-material/VisibilityOffOutlined';
+import WarningAmberOutlined from '@mui/icons-material/WarningAmberOutlined';
 import WidgetsOutlined from '@mui/icons-material/WidgetsOutlined';
 
 import type { FilterFieldType } from './types';
@@ -41,11 +45,17 @@ import type { FilterFieldType } from './types';
  */
 export type SpecialLabelIconKey = 'owner' | 'stage' | 'region' | 'department';
 
+/**
+ * Icon-only keys for the Components page's grouping levels that are not
+ * filter fields either (`componentGroupFields.ts`'s `COMPONENT_ICON_MAP`).
+ */
+export type ComponentLevelIconKey = 'warnings' | 'changeWorkflow' | 'changeTracking' | 'upstreamComponent';
+
 /** Every key `FIELD_ICONS`/`getChipIcon`'s `iconMap` can resolve. */
-export type FieldIconKey = FilterFieldType | SpecialLabelIconKey;
+export type FieldIconKey = FilterFieldType | SpecialLabelIconKey | ComponentLevelIconKey;
 
 /**
- * Icons for each filter field type, plus the special Space label keys above.
+ * Icons for each filter field type, plus the icon-only keys above.
  */
 export const FIELD_ICONS: Record<FieldIconKey, React.ReactNode> = {
   // Common fields
@@ -95,5 +105,10 @@ export const FIELD_ICONS: Record<FieldIconKey, React.ReactNode> = {
   stage: <LayersOutlined fontSize="small" />,
   region: <PublicOutlined fontSize="small" />,
   department: <BusinessOutlined fontSize="small" />,
+  // Components grouping levels
+  warnings: <WarningAmberOutlined fontSize="small" />,
+  changeWorkflow: <AccountTreeOutlined fontSize="small" />,
+  changeTracking: <HistoryOutlined fontSize="small" />,
+  upstreamComponent: <ContentCopyOutlined fontSize="small" />,
   // Saved filter selection
 };

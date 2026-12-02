@@ -9,6 +9,8 @@ import { expect, test } from '@playwright/test';
 
 import type { ComponentRead, ExtendedSpaceRead } from '@confighub/rtk-query';
 import {
+  COMPONENT_CATALOG,
+  type ComponentGroupValueContext,
   deriveComponentTreePath,
   filterComponentsByGroupPath,
   getComponentGroupValue,
@@ -18,20 +20,23 @@ import {
   resolveNodeGraphTarget,
   resolveOpenComponentSlug,
   spacesOfComponents,
+  workflowSlugsForGrouping,
 } from '../src/pages/x/apps/componentGroupFields';
 import { EMPTY_GROUP_VALUE, compareGroupValues } from '../src/components/group-nav/groupOrder';
 import { type ComponentNavItem, buildComponentNavItems } from '../src/pages/x/apps/componentIndex';
 
-/** A Component entity. */
-function component(slug: string, labels: Record<string, string> = {}): ComponentRead {
-  return { ComponentID: `cid-${slug}`, Slug: slug, Labels: labels } as ComponentRead;
+/** A Component entity. `fields` sets its other fields, such as RequireChangeWorkflow. */
+function component(slug: string, labels: Record<string, string> = {}, fields: Partial<ComponentRead> = {}): ComponentRead {
+  return { ComponentID: `cid-${slug}`, Slug: slug, Labels: labels, ...fields } as ComponentRead;
 }
 
 /** A Space of the Component `componentSlug`. */
 function space(
   componentSlug: string,
   labels: Record<string, string> = {},
-  counts: Partial<Pick<ExtendedSpaceRead, 'UpgradableUnitCount' | 'UnreleasedUnitCount' | 'GatedUnitCount'>> = {},
+  counts: Partial<
+    Pick<ExtendedSpaceRead, 'UpgradableUnitCount' | 'UnreleasedUnitCount' | 'GatedUnitCount' | 'WarnedUnitCount'>
+  > = {},
 ): ExtendedSpaceRead {
   return {
     Space: { SpaceID: `sid-${componentSlug}-${Math.random()}`, Slug: 'slug', Labels: labels, ComponentID: `cid-${componentSlug}` },
@@ -43,7 +48,13 @@ function items(components: ComponentRead[], spaces: ExtendedSpaceRead[]): Compon
   return buildComponentNavItems(new Map(components.map((c) => [c.ComponentID as string, c])), spaces);
 }
 
-const loaded = { isSummaryLoaded: true };
+/** The ChangeWorkflow slugs the tests know, by ChangeWorkflowID. */
+const WORKFLOW_SLUGS: ReadonlyMap<string, string> = new Map([
+  ['wf-staged', 'staged-promotion'],
+  ['wf-hotfix', 'hotfix'],
+]);
+
+const loaded: ComponentGroupValueContext = { isSummaryLoaded: true, workflowSlugById: WORKFLOW_SLUGS };
 
 test.describe('componentIndex (pure)', () => {
   test('buildComponentNavItems: one item per Component, sorted by Slug, including Components with no Spaces', () => {
@@ -64,6 +75,12 @@ test.describe('componentGroupFields (pure)', () => {
     { saved: ['ReleaseTarget', 'Labels.Team'], read: ['Labels.Team'], why: 'a Release target belongs to a Space' },
     { saved: ['Space', 'Labels.Stage', 'Slug'], read: ['Labels.Stage'], why: 'unknown keys are dropped' },
     { saved: ['Gated', 'UpgradeNeeded', 'UnreleasedChanges'], read: ['Gated', 'UpgradeNeeded', 'UnreleasedChanges'], why: 'status levels stay' },
+    { saved: ['Warned'], read: ['Warned'], why: 'the warnings roll-up stays' },
+    {
+      saved: ['RequireChangeWorkflow', 'AllowedChangeWorkflows', 'RequireChangeTracking', 'UpstreamComponent'],
+      read: ['RequireChangeWorkflow', 'AllowedChangeWorkflows', 'RequireChangeTracking', 'UpstreamComponent'],
+      why: 'the Component\'s own fields stay',
+    },
     { saved: ['Labels.Owner', 'Component', 'Labels.Owner'], read: ['Labels.Owner'], why: 'a repeated level is kept once' },
     { saved: ['Labels.', 'Space.Labels.Owner'], read: [], why: 'an empty key and a Space label key are dropped' },
   ];
@@ -99,8 +116,101 @@ test.describe('componentGroupFields (pure)', () => {
     expect(getComponentGroupValue(quiet, 'UpgradeNeeded', loaded)).toBe('No');
     expect(getComponentGroupValue(empty, 'Gated', loaded)).toBe('No');
     for (const field of ['UpgradeNeeded', 'UnreleasedChanges', 'Gated']) {
-      expect(getComponentGroupValue(stale, field, { isSummaryLoaded: false })).toBe('');
+      expect(getComponentGroupValue(stale, field, { ...loaded, isSummaryLoaded: false })).toBe('');
     }
+  });
+
+  test('getComponentGroupValue: Warned is "Yes" when a Space has a warned Unit, and "" until the summary has loaded', () => {
+    const [warned, clean, empty] = items(
+      [component('a-warned'), component('b-clean'), component('c-empty')],
+      [
+        space('a-warned', {}, { WarnedUnitCount: 0 }),
+        space('a-warned', {}, { WarnedUnitCount: 3 }),
+        space('b-clean', {}, { WarnedUnitCount: 0 }),
+      ],
+    );
+    expect(getComponentGroupValue(warned, 'Warned', loaded)).toBe('Yes');
+    expect(getComponentGroupValue(clean, 'Warned', loaded)).toBe('No');
+    expect(getComponentGroupValue(empty, 'Warned', loaded)).toBe('No');
+    expect(getComponentGroupValue(warned, 'Warned', { ...loaded, isSummaryLoaded: false })).toBe('');
+  });
+
+  test('getComponentGroupValue: RequireChangeWorkflow and RequireChangeTracking are the Component\'s own flags', () => {
+    const [strict, loose] = items(
+      [
+        component('a-strict', {}, { RequireChangeWorkflow: true, RequireChangeTracking: true }),
+        // The server omits a false flag, so an absent one is "No".
+        component('b-loose'),
+      ],
+      [],
+    );
+    expect(getComponentGroupValue(strict, 'RequireChangeWorkflow', loaded)).toBe('Yes');
+    expect(getComponentGroupValue(strict, 'RequireChangeTracking', loaded)).toBe('Yes');
+    expect(getComponentGroupValue(loose, 'RequireChangeWorkflow', loaded)).toBe('No');
+    expect(getComponentGroupValue(loose, 'RequireChangeTracking', loaded)).toBe('No');
+    // The summary does not hold them, so they do not wait for it.
+    expect(getComponentGroupValue(strict, 'RequireChangeWorkflow', { ...loaded, isSummaryLoaded: false })).toBe('Yes');
+  });
+
+  test('getComponentGroupValue: AllowedChangeWorkflows names the workflows by slug, sorted; none allows any workflow', () => {
+    const [anyWf, one, two, gone] = items(
+      [
+        component('a-any'),
+        component('b-one', {}, { AllowedChangeWorkflowIDs: ['wf-staged'] }),
+        component('c-two', {}, { AllowedChangeWorkflowIDs: ['wf-staged', 'wf-hotfix'] }),
+        component('d-gone', {}, { AllowedChangeWorkflowIDs: ['wf-missing'] }),
+      ],
+      [],
+    );
+    expect(getComponentGroupValue(anyWf, 'AllowedChangeWorkflows', loaded)).toBe('Any workflow');
+    expect(getComponentGroupValue(one, 'AllowedChangeWorkflows', loaded)).toBe('staged-promotion');
+    // A set, so the order the server returns does not move the Component.
+    expect(getComponentGroupValue(two, 'AllowedChangeWorkflows', loaded)).toBe('hotfix, staged-promotion');
+    // A workflow the list does not hold is named, never shown by its id.
+    expect(getComponentGroupValue(gone, 'AllowedChangeWorkflows', loaded)).toBe('Unknown workflow');
+    // Until the names load, the level has no value, not a wrong one.
+    expect(getComponentGroupValue(one, 'AllowedChangeWorkflows', { ...loaded, workflowSlugById: null })).toBe('');
+    // "Any workflow" needs no names.
+    expect(getComponentGroupValue(anyWf, 'AllowedChangeWorkflows', { ...loaded, workflowSlugById: null })).toBe('Any workflow');
+  });
+
+  test('workflowSlugsForGrouping: a lookup that failed reads nothing, so no workflow is called unknown', () => {
+    const lookup = { byId: WORKFLOW_SLUGS, isLoading: false, failed: false };
+    expect(workflowSlugsForGrouping(lookup)).toBe(WORKFLOW_SLUGS);
+    expect(workflowSlugsForGrouping({ ...lookup, isLoading: true })).toBeNull();
+    // A failed lookup carries an empty map; read as names, it would put every
+    // allowed workflow under "Unknown workflow".
+    const failed = workflowSlugsForGrouping({ byId: new Map(), isLoading: false, failed: true });
+    expect(failed).toBeNull();
+    const [one] = items([component('c-one', {}, { AllowedChangeWorkflowIDs: ['wf-staged'] })], []);
+    expect(getComponentGroupValue(one, 'AllowedChangeWorkflows', { ...loaded, workflowSlugById: failed })).toBe('');
+  });
+
+  test('getComponentGroupValue: UpstreamComponent is the slug of the Component it was cloned from', () => {
+    const list = items(
+      [
+        component('base'),
+        component('clone', {}, { UpstreamComponentID: 'cid-base' }),
+        component('orphan-clone', {}, { UpstreamComponentID: 'cid-deleted' }),
+      ],
+      [],
+    );
+    const bySlug = new Map(list.map((i) => [i.slug, i]));
+    expect(getComponentGroupValue(bySlug.get('base')!, 'UpstreamComponent', loaded)).toBe('');
+    expect(getComponentGroupValue(bySlug.get('clone')!, 'UpstreamComponent', loaded)).toBe('base');
+    // Deleted, or not visible to this user: named, never shown by its id.
+    expect(getComponentGroupValue(bySlug.get('orphan-clone')!, 'UpstreamComponent', loaded)).toBe('Unknown component');
+  });
+
+  test('COMPONENT_CATALOG: the picker offers the new levels under their headers', () => {
+    const offered = Object.fromEntries(
+      COMPONENT_CATALOG.staticCategories.map((c) => [c.header, c.fields.map((f) => f.label)]),
+    );
+    expect(offered).toEqual({
+      'Status & health': ['Upgrade needed', 'Unreleased changes', 'Gated', 'Warnings'],
+      Changes: ['Workflow required', 'Allowed workflows', 'Change tracking required'],
+      'Clone & Upstream': ['Upstream component'],
+    });
   });
 
   test('getComponentLabelKeys / Counts: Component label keys, Owner always, Variant never', () => {

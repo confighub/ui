@@ -1728,7 +1728,7 @@ test.describe('the create dry run, read', () => {
     expect(
       refusalRow(
         400,
-        'unit payments-api: the targets are at different revisions of it (4, 6); upgrade them to the same revision or narrow the spaces the change order is headed for',
+        'unit payments-api: the spaces the change order is headed for are at different revisions of it (4, 6); upgrade them to the same revision or narrow them',
       ),
     ).toBe('howMuch');
     expect(

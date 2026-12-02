@@ -153,6 +153,11 @@ test.describe('conditions and severity', () => {
     });
     expect(cardSeverity(inChangeSet, noWaves)).toBe(1);
     expect(stripMark(inChangeSet, noWaves)).toBe('changeSet');
+    const closedChangeSet = conditionsOf({
+      ...byId.get('eu-central-prod1')!,
+      changeSets: [{ changeSetId: 'cs', openUnitIds: [], closedOnHeadUnitIds: ['u'] }],
+    });
+    expect(closedChangeSet.changeSet).toBe(false);
   });
 
   test('Stale never earns a card, and a wave condition does not count', () => {

@@ -1,5 +1,6 @@
 // Copyright (C) ConfigHub, Inc.
 // SPDX-License-Identifier: MIT
+import { isChangeSetOpenHere } from '../../changeSets';
 import type { ComponentDeployment } from '../../componentTypes';
 import { deriveHealthPresentation, deriveSyncPresentation } from '../../liveStatus';
 
@@ -7,7 +8,7 @@ import { deriveHealthPresentation, deriveSyncPresentation } from '../../liveStat
  * The conditions that decide where a Deployment goes in a folded graph.
  * Live health: degraded, outOfSync, progressing. Config (desired state):
  * gated, unreleased, stale, and changeSet: a ChangeSet is open on one of its
- * units, or its last change was made in one (`changeSets.ts`).
+ * units (`changeSets.ts`).
  */
 export type ConditionKind =
   | 'degraded'
@@ -59,7 +60,7 @@ export function conditionsOf(d: ComponentDeployment): Record<ConditionKind, bool
     progressing: health === 'Progressing' || sync === 'Progressing',
     unreleased: d.configSignals.unreleasedUnits > 0,
     stale: d.configSignals.staleUnits > 0,
-    changeSet: (d.changeSets?.length ?? 0) > 0,
+    changeSet: (d.changeSets ?? []).some(isChangeSetOpenHere),
   };
 }
 

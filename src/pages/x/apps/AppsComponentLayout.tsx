@@ -18,6 +18,7 @@ import Typography from '@mui/material/Typography';
 import { styled } from '@mui/material/styles';
 import { Group, Panel, type PanelSize, Separator, usePanelRef } from 'react-resizable-panels';
 
+import { useChangeWorkflowNames } from '@/pages/change-orders/useChangeWorkflowNames';
 import { useGroupByLevels } from '@/pages/unit-list/hooks/useGroupByLevels';
 import { readLiveSearchParams } from '@/utility/live-search-params';
 
@@ -35,6 +36,8 @@ import {
 } from './appTypes';
 import {
   COMPONENT_DEFAULT_LEVELS,
+  COMPONENT_WORKFLOW_LEVEL,
+  type ComponentGroupValueContext,
   deriveComponentTreePath,
   filterComponentsByGroupPath,
   getComponentLabelKeyCounts,
@@ -43,6 +46,7 @@ import {
   resolveNodeGraphTarget,
   resolveOpenComponentSlug,
   spacesOfComponents,
+  workflowSlugsForGrouping,
 } from './componentGroupFields';
 import { buildComponentNavItems, type ComponentNavItem } from './componentIndex';
 
@@ -309,7 +313,15 @@ export const AppsComponentLayout = ({
   // happens to be grouped or scrolled to.
   const selectedAppSpaces = selectedItem?.spaces ?? EMPTY_SPACES;
 
-  const valueCtx = useMemo(() => ({ isSummaryLoaded }), [isSummaryLoaded]);
+  // The ChangeWorkflow names are read only while a level shows them: the
+  // other levels need no request beyond the Components and Spaces.
+  const workflowNames = useChangeWorkflowNames(!levels.includes(COMPONENT_WORKFLOW_LEVEL));
+  const workflowSlugById = workflowSlugsForGrouping(workflowNames);
+
+  const valueCtx = useMemo(
+    (): ComponentGroupValueContext => ({ isSummaryLoaded, workflowSlugById }),
+    [isSummaryLoaded, workflowSlugById],
+  );
 
   // The tree's highlighted path: the open Component's leaf, else `?group=`
   // when Components are under it.
