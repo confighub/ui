@@ -17,6 +17,7 @@ import {
   previousStageOf,
   dryRunRefreshKey,
   isReviewRequirementGate,
+  namedOrigins,
   nextStepOf,
   otherGatesHolding,
   sidebarMarks,
@@ -38,25 +39,28 @@ const review = (...names: string[]) => ({ requirements: names.map((name) => ({ n
 
 test.describe('the change card scope', () => {
   test('a source stage says where the change is', () => {
-    expect(scopeText(changeScope({ isSource: true, base, targetCount: 1, sameEverywhere: true }))).toBe('In app-base');
+    expect(scopeText(changeScope({ isSource: true, origins: [base, { spaceId: 'b', name: 'app-other' }], targetCount: 1, sameEverywhere: true }))).toBe(
+      'In app-base and app-other',
+    );
+    expect(scopeText(changeScope({ isSource: true, origins: [base], targetCount: 1, sameEverywhere: true }))).toBe('In app-base');
   });
 
   test('a stage says where the change was made, then how far it reaches', () => {
-    expect(scopeText(changeScope({ isSource: false, base, targetCount: 3, sameEverywhere: true }))).toBe('Made in app-base · Same in all 3 Spaces');
-    expect(scopeText(changeScope({ isSource: false, base, targetCount: 3, sameEverywhere: false }))).toBe('Made in app-base · 3 Spaces');
+    expect(scopeText(changeScope({ isSource: false, origins: [base], targetCount: 3, sameEverywhere: true }))).toBe('Made in app-base · Same in all 3 Spaces');
+    expect(scopeText(changeScope({ isSource: false, origins: [base], targetCount: 3, sameEverywhere: false }))).toBe('Made in app-base · 3 Spaces');
   });
 
   test('one Space is never "Same in all"', () => {
-    expect(scopeText(changeScope({ isSource: false, base, targetCount: 1, sameEverywhere: true }))).toBe('Made in app-base · 1 Space');
+    expect(scopeText(changeScope({ isSource: false, origins: [base], targetCount: 1, sameEverywhere: true }))).toBe('Made in app-base · 1 Space');
   });
 
-  test('a fan-out names its sources; a failed promotion says how much was written', () => {
+  test('several Origins are all named; a failed promotion says how much was written', () => {
     const sources = [{ spaceId: 'a', name: 'src-a' }, { spaceId: 'b', name: 'src-b' }];
-    expect(scopeText(changeScope({ isSource: false, base, fanOutSources: sources, failure: failure(2, 3), targetCount: 3, sameEverywhere: true }))).toBe(
+    expect(scopeText(changeScope({ isSource: false, origins: sources, failure: failure(2, 3), targetCount: 3, sameEverywhere: true }))).toBe(
       'Made in src-a and src-b · Written to 2 of 3 Spaces',
     );
     // A failed release wrote everything; the scope reads as usual.
-    expect(scopeText(changeScope({ isSource: false, base, failure: failure(2, 3, 'release'), targetCount: 3, sameEverywhere: true }))).toBe(
+    expect(scopeText(changeScope({ isSource: false, origins: [base], failure: failure(2, 3, 'release'), targetCount: 3, sameEverywhere: true }))).toBe(
       'Made in app-base · Same in all 3 Spaces',
     );
   });
@@ -168,7 +172,7 @@ test.describe('the stage before', () => {
       changeCardModel({
         isSource: false,
         verdict: 'waiting',
-        base,
+        origins: [base],
         targets: ['a', 'b'],
         fieldCount: 0,
         sameEverywhere: false,
@@ -184,3 +188,15 @@ test.describe('the stage before', () => {
     expect(card({ verdict: 'promoted' }).written).toBe(true);
   });
 });
+
+test('the Origins are named from the Space list, and one not read yet is left out, never shown by id', () => {
+  expect(
+    namedOrigins({
+      originSpaces: [
+        { spaceId: 'a', slug: 'app-base' },
+        { spaceId: 'b' },
+      ],
+    }),
+  ).toEqual([{ spaceId: 'a', name: 'app-base' }]);
+});
+

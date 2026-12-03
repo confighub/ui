@@ -30,7 +30,7 @@ export interface EndChangeOrderTarget {
   changeOrderId: string;
   slug: string;
   /** The Space the ChangeOrder resides in. */
-  baseSpaceId: string | undefined;
+  spaceId: string | undefined;
   startTagId: string | undefined;
   /** '' when not aborted; non-empty IS the aborted state. */
   abortedReason: string;
@@ -62,13 +62,13 @@ export function useEndChangeOrder({ spaceLabel, onSettled }: UseEndChangeOrderAr
   const [announcement, setAnnouncement] = useState('');
 
   const abortChangeOrder = useAbortChangeOrder({
-    spaceId: target?.baseSpaceId,
+    spaceId: target?.spaceId,
     changeOrderId: target?.changeOrderId,
     onSettled,
   });
 
   const rollBack = useRollBackChangeOrder({
-    baseSpaceId: target?.baseSpaceId,
+    spaceId: target?.spaceId,
     changeOrderId: target?.changeOrderId,
     startTagId: target?.startTagId,
     changeOrderSlug: target?.slug ?? '',

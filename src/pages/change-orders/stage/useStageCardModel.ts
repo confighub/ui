@@ -38,6 +38,7 @@ import {
   dryRunRefreshKey,
   changeCardModel,
   gateSpacesFor,
+  namedOrigins,
   nextStepOf,
   previousStageOf,
   otherGatesHolding as otherGatesHoldingOf,
@@ -109,7 +110,7 @@ export function useStageCardModel(args: UseStageCardModelArgs) {
 
   const actions = useChangeOrderActions({
     changeOrderId: detail.changeOrderId,
-    baseSpaceId: detail.baseSpaceId,
+    spaceId: detail.spaceId,
     onSettled: detail.refetch,
     updateType: detail.updateType,
   });
@@ -126,11 +127,11 @@ export function useStageCardModel(args: UseStageCardModelArgs) {
 
   // ── What the actions write into ─────────────────────────────────────────
   /*
-   * The Spaces this stage's actions write into: its membership minus the Space
+   * The Spaces this stage's actions write into: its membership minus the Spaces
    * the promotion passes over. Every write and every count of one reads this,
    * never stage membership, which is a different question.
    */
-  const targets = useMemo(() => promotionTargets(memberSpaceIds, detail.skippedSpaceId), [memberSpaceIds, detail.skippedSpaceId]);
+  const targets = useMemo(() => promotionTargets(memberSpaceIds, detail.skippedSpaceIds), [memberSpaceIds, detail.skippedSpaceIds]);
   /*
    * Release publishes only Spaces that have a release Target: the server refuses a
    * Space without one, so a stage that mixes the two promotes every Space and
@@ -138,8 +139,8 @@ export function useStageCardModel(args: UseStageCardModelArgs) {
    * and once promoted it is done.
    */
   const releaseSpaceIds = useMemo(
-    () => stageReleaseSpaceIds(memberSpaceIds, detail.skippedSpaceId, releaseTargetOf),
-    [memberSpaceIds, detail.skippedSpaceId, releaseTargetOf],
+    () => stageReleaseSpaceIds(memberSpaceIds, detail.skippedSpaceIds, releaseTargetOf),
+    [memberSpaceIds, detail.skippedSpaceIds, releaseTargetOf],
   );
   const stageHasTargets = releaseSpaceIds.length > 0;
 
@@ -320,7 +321,6 @@ export function useStageCardModel(args: UseStageCardModelArgs) {
         stageId,
         verdict: stage.verdict,
         targets,
-        baseSpaceId: detail.baseSpaceId,
         lastResult: actions.lastResult,
         lastResultStageId: actions.lastResultStageId,
         // Passed over, or nothing landed for that cause: either way every retry passes the Space over again.
@@ -331,7 +331,7 @@ export function useStageCardModel(args: UseStageCardModelArgs) {
         releasedSpaceIds: detail.progress.releasedSpaceIds,
         slugOf: nameOfSpace,
       }),
-    [stageId, stage.verdict, targets, detail.baseSpaceId, actions.lastResult, actions.lastResultStageId, detail.promotionFailures, detail.promotions, resolvedSpaceIds, detail.progress.releasedSpaceIds, nameOfSpace],
+    [stageId, stage.verdict, targets, actions.lastResult, actions.lastResultStageId, detail.promotionFailures, detail.promotions, resolvedSpaceIds, detail.progress.releasedSpaceIds, nameOfSpace],
   );
 
   // ── Card-local state, tagged with the stage it belongs to ───────────────
@@ -366,7 +366,7 @@ export function useStageCardModel(args: UseStageCardModelArgs) {
       membershipLoaded: !detail.isLoading,
       workflow: detail.workflow,
       workflowCompleted: detail.workflowCompleted,
-      ownSpaceReached: detail.ownSpaceReached,
+      originsReached: detail.originsReached,
       hasSpaces: memberSpaceIds.length > 0,
       serverAnswered: detail.serverGatesByStage[stageId] !== undefined || detail.serverGateRefusals[stageId] !== undefined,
       previousSpaces: (previousSeq?.spaceIds ?? []).map((id) => detail.scopedSpaces?.find((sp) => sp.spaceId === id)),
@@ -388,7 +388,7 @@ export function useStageCardModel(args: UseStageCardModelArgs) {
 
   const dryRun = useStageDryRun({
     changeOrderId: detail.changeOrderId,
-    baseSpaceId: detail.baseSpaceId,
+    spaceId: detail.spaceId,
     stageId: isSource ? undefined : stageId,
     targetSpaceIds: targets,
     enabled: dryRunWanted(before),
@@ -398,8 +398,8 @@ export function useStageCardModel(args: UseStageCardModelArgs) {
     updateType: detail.updateType,
   });
   const classified = useMemo(
-    () => (dryRun.answer === undefined ? undefined : classifyDryRunAnswer({ status: dryRun.answer.status, body: dryRun.answer.body }, detail.baseSpaceId)),
-    [dryRun.answer, detail.baseSpaceId],
+    () => (dryRun.answer === undefined ? undefined : classifyDryRunAnswer({ status: dryRun.answer.status, body: dryRun.answer.body })),
+    [dryRun.answer],
   );
   const wanted = dryRunWanted(before);
   /** The stage's own reads and quiet dry run have answered: the page reads ahead after it. */
@@ -436,7 +436,6 @@ export function useStageCardModel(args: UseStageCardModelArgs) {
     stageName,
     actions,
     dryRun,
-    baseSpaceId: detail.baseSpaceId,
     gatesBlock,
     failedGateCount,
     targets,
@@ -522,8 +521,7 @@ export function useStageCardModel(args: UseStageCardModelArgs) {
     },
     [onReviewRecorded, focusAfter],
   );
-  const base =
-    detail.baseSpaceId === undefined ? undefined : { spaceId: detail.baseSpaceId, name: detail.baseSpaceSlug ?? nameOfSpace(detail.baseSpaceId) };
+  const origins = namedOrigins(detail);
   const failureHere = state.kind === 'failed' ? state.failure : undefined;
 
   return {
@@ -555,10 +553,7 @@ export function useStageCardModel(args: UseStageCardModelArgs) {
     change: changeCardModel({
       isSource,
       verdict: stage.verdict,
-      ...(base === undefined ? {} : { base }),
-      ...(detail.fanOutSource === undefined
-        ? {}
-        : { fanOutSources: detail.fanOutSource.spaceIds.map((spaceId) => ({ spaceId, name: detail.fanOutSource?.spaceNameBySpaceId.get(spaceId) ?? spaceId })) }),
+      origins,
       ...(failureHere === undefined ? {} : { failure: failureHere }),
       targets,
       fieldCount: diffModel.fieldCount,

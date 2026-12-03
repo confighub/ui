@@ -16,6 +16,7 @@ import VerifiedUserOutlinedIcon from '@mui/icons-material/VerifiedUserOutlined';
 
 import { componentTheme } from '../../x/apps/componentTheme';
 import { ROUTE_COMPONENTS } from '../../x/apps/appTypes';
+import { OriginSpaces } from '../components/OriginSpaces';
 import { Fact, FactLink } from '../components/SummaryFacts';
 import {
   changeOrderFontMono,
@@ -28,7 +29,7 @@ import { CouldNotEstablish } from './CouldNotEstablish';
 import { draftCopy } from './draftCopy';
 import { type DraftAddress, type DraftAddressPatch, type DraftDecisions, kindSwitchPatch, workflowGovernsKind } from './draftDecisions';
 import { draftPlaceId, draftProblemId } from './draftFocus';
-import { DRAFT_EASE, FACT_MONO_SX, FIGURE_SX, FOCUS_RING, PLACE_SX } from './draftLook';
+import { DRAFT_EASE, FIGURE_SX, FOCUS_RING, PLACE_SX } from './draftLook';
 import { outcomeKindBySpaceId, outlierActions, type OutlierAction } from './draftPageModel';
 import { DraftPeek } from './DraftPeek';
 import { DraftProblems } from './DraftProblems';
@@ -63,7 +64,7 @@ const QUIET_IN_LIST: ReadonlySet<string> = new Set([...SAID_IN_ROW, 'arg-empty',
 const NO_TAGS: ReadonlyMap<string, string> = new Map();
 const NO_TAGS_IN_SCOPE: ReadonlyMap<string, ReadonlyMap<string, number>> = new Map();
 
-/** Component, Base Space, Workflow, Scope, Opened, Last activity: the detail view's facts a draft has. */
+/** Component, Origin Space, Workflow, Scope, Opened, Last activity: the detail view's facts a draft has. */
 const FACT_COUNT = 6;
 
 /**
@@ -291,7 +292,17 @@ export const DraftFacts = memo(function DraftFacts({
   const updateTypeChanged =
     updateType.differsFromLast && updateType.last !== undefined && decisions.updateTypes[updateType.last] !== 'unavailable';
   const component = context.component;
-  const baseSpace = context.baseSpace;
+  // Where the change will come from, as the server works it out on create: the base, whose
+  // variants take from it; for Transform paths, the Spaces of the sources the variants read; for
+  // Invoke, nowhere. `undefined` while the sources are read.
+  const origins = useMemo((): { spaceId: string; slug: string }[] | undefined => {
+    if (kind === 'transformPaths') {
+      if (fanOut.fanOut === undefined) return undefined;
+      const bySpace = new Map(fanOut.fanOut.sources.map((source) => [source.unit.spaceId, source.unit.spaceSlug]));
+      return [...bySpace].map(([spaceId, slug]) => ({ spaceId, slug })).sort((a, b) => a.slug.localeCompare(b.slug));
+    }
+    return context.baseSpace === undefined ? undefined : [{ spaceId: context.baseSpace.spaceId, slug: context.baseSpace.slug }];
+  }, [kind, fanOut.fanOut, context.baseSpace]);
 
   return (
     <>
@@ -317,16 +328,8 @@ export const DraftFacts = memo(function DraftFacts({
           <Fact term={copy.component} icon={AccountTreeOutlinedIcon}>
             {component === undefined ? DASH : <FactLink href={`${ROUTE_COMPONENTS}?app=${encodeURIComponent(component.slug)}`}>{component.name}</FactLink>}
           </Fact>
-          <Fact term={copy.baseSpace} icon={FolderOutlinedIcon}>
-            {baseSpace === undefined ? (
-              DASH
-            ) : (
-              <FactLink href={`/spaces/${baseSpace.spaceId}`}>
-                <Box component="span" translate="no" sx={FACT_MONO_SX}>
-                  {baseSpace.slug}
-                </Box>
-              </FactLink>
-            )}
+          <Fact term={copy.originSpace(invokes ? 0 : (origins?.length ?? 1))} icon={FolderOutlinedIcon}>
+            {!invokes && (origins === undefined || origins.length === 0) ? DASH : <OriginSpaces spaces={origins ?? []} invokes={invokes} />}
           </Fact>
           <Fact term={copy.workflow} icon={SchemaOutlinedIcon}>
             <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: '4px', maxWidth: '100%', minWidth: 0 }}>

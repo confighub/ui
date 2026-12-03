@@ -30,7 +30,7 @@ import { CurrentPill, PillTooltipContent } from '../../x/apps/ValuePill';
 import { tooltipSx } from '../../x/apps/valuePillTooltip';
 import { NO_VALUE_LABEL } from '../../x/apps/componentValues';
 import { getInlineDiff } from '../../x/apps/inlineDiff';
-import { changeOrderOwnSpaceReached } from '../../x/apps/change-order/changeOrderStages';
+import { changeOrderOriginsReached, isFanOutUpdateType } from '../../x/apps/change-order/changeOrderStages';
 import { ABOVE_ROW_LINK_SX } from '../consoleStyle';
 import { changeOrderBorder, changeOrderInk, changeOrderSurface } from '../changeOrdersTokens';
 import { shortDigest, versionPathOf, type ImageChanges, type FieldChangeDetail, type ImageChange } from '../imageChange';
@@ -461,10 +461,10 @@ export function ImageChangesView({ changes }: { changes: ImageChanges }) {
 
 export interface ImageChangeCellProps {
   changeOrderId: string;
-  /** The ChangeOrder's own Space. */
-  baseSpaceId: string | undefined;
+  /** The ChangeOrder's Origins (`changeOrderOrigins`). */
+  originSpaceIds: readonly string[];
   updateType: string;
-  /** A fan-out ChangeOrder's source Units are the ones these two Tags mark outside its scope. */
+  /** A fan-out ChangeOrder's source Units are the ones these two Tags mark in its Origins. */
   startTagId?: string;
   endTagId?: string;
   inScopeSpaceIds?: readonly string[];
@@ -472,20 +472,29 @@ export interface ImageChangeCellProps {
 
 export const ImageChangeCell = memo(function ImageChangeCell({
   changeOrderId,
-  baseSpaceId,
+  originSpaceIds,
   updateType,
   startTagId,
   endTagId,
   inScopeSpaceIds,
 }: ImageChangeCellProps) {
   const [ref, nearScreen] = useInViewport<HTMLDivElement>(NEAR_SCREEN);
-  // Three kinds: the ChangeOrder's own Space holds the change (read there); a fan-out one made it in source
-  // Units outside its scope (read from those); and Invoke, which has changed nothing anywhere yet (not read).
-  const ownSpace = changeOrderOwnSpaceReached(updateType);
-  const fansOut = !ownSpace && updateType !== 'Invoke';
-  const readable = ownSpace || fansOut;
-  const own = useChangeOrderImageChanges({ changeOrderId, baseSpaceId, skip: !nearScreen || !ownSpace });
-  const fan = useFanOutImageChanges({ changeOrderId, startTagId, endTagId, inScopeSpaceIds, updateType, skip: !nearScreen || !fansOut });
+  // Three kinds: the Origins hold the change as their own Revisions (read there); a fan-out one made it in
+  // the Units of its Origins its Links read (read from those); and Invoke, which has changed nothing anywhere
+  // yet (not read).
+  const ownRevisions = changeOrderOriginsReached(updateType);
+  const fansOut = isFanOutUpdateType(updateType);
+  const readable = ownRevisions || fansOut;
+  const own = useChangeOrderImageChanges({ changeOrderId, originSpaceIds, skip: !nearScreen || !ownRevisions });
+  const fan = useFanOutImageChanges({
+    changeOrderId,
+    startTagId,
+    endTagId,
+    originSpaceIds,
+    inScopeSpaceIds,
+    updateType,
+    skip: !nearScreen || !fansOut,
+  });
   const changes = fansOut ? fan : own;
 
   const body: React.ReactNode = readable ? (

@@ -2,15 +2,16 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Where a fan-out ChangeOrder's change was made: the Units outside its scope that it
- * takes from, each with the configuration it held before the change and after it.
+ * Where a fan-out ChangeOrder's change was made: the Units of its Origins that it takes
+ * from, each with the configuration it held before the change and after it.
  *
  * A TransformPaths, Upsert or Insert ChangeOrder is promoted by resolving Links from the
- * Units in its scope to Units elsewhere — the facts a registry bot writes, say. The change
- * is made there, and creating the ChangeOrder marks each of those source Units with its
- * start Tag (the Revision before the change) and its end Tag (the Revision the change ends
- * at). Promoting marks the Revisions it writes in scope with the same Tags, so the sources
- * are the marked Revisions outside `InScopeSpaceIDs`.
+ * Units in its scope to Units of its Origins (`OriginSpaceIDs`) — the facts a registry bot
+ * writes, say. The change is made there, and creating the ChangeOrder marks each of those
+ * source Units with its start Tag (the Revision before the change) and its end Tag (the
+ * Revision the change ends at). Promoting marks the Revisions it writes in scope with the
+ * same Tags, and the server never promotes an Origin, so the sources are the marked
+ * Revisions in the Origins.
  *
  * ONE QUERY, UNDEDUPED. The list across Spaces returns one Revision per Unit unless told
  * otherwise, and a `Tags.*` term is evaluated after that, so asking for both Tags at once
@@ -63,15 +64,16 @@ export interface FanOutSource {
 export const SOURCE_REVISION_LIMIT = 1000;
 
 /**
- * The Revisions the ChangeOrder's two Tags mark outside its scope: the source Units, at the start and at the end.
- * One clause per Tag, read to the last page (`taggedRevisionReads.ts`). `undefined` until both Tags are known.
+ * The Revisions the ChangeOrder's two Tags mark in its Origins: the source Units, at the start and at the end.
+ * One clause per Tag, read to the last page (`taggedRevisionReads.ts`). `undefined` until both Tags are known,
+ * and when there are no Origins.
  */
 export function fanOutRevisionWheres(
   startTagId: string | undefined,
   endTagId: string | undefined,
-  inScope: readonly string[],
+  originSpaceIds: readonly string[],
 ): string[] | undefined {
-  return taggedRevisionWheres(startTagId, endTagId, { notIn: inScope });
+  return taggedRevisionWheres(startTagId, endTagId, { in: originSpaceIds });
 }
 
 /**
@@ -95,16 +97,21 @@ const EMPTY: FanOutSource = { status: 'loading', units: [], spaceIds: [], spaceN
 export function useFanOutSource(args: {
   startTagId: string | undefined;
   endTagId: string | undefined;
+  /** The ChangeOrder's Origins (`changeOrderOrigins`), where the source Units are. */
+  originSpaceIds: readonly string[];
   inScopeSpaceIds: readonly string[] | undefined;
   /** `ChangeOrder.UpdateType`: the kind of Link the change travels over. */
   updateType: string | undefined;
   skip: boolean;
 }): FanOutSource {
-  const { startTagId, endTagId, inScopeSpaceIds, updateType, skip } = args;
+  const { startTagId, endTagId, originSpaceIds, inScopeSpaceIds, updateType, skip } = args;
 
   const inScope = useMemo(() => [...(inScopeSpaceIds ?? [])].sort(), [inScopeSpaceIds]);
 
-  const wheres = useMemo(() => fanOutRevisionWheres(startTagId, endTagId, inScope), [startTagId, endTagId, inScope]);
+  const wheres = useMemo(
+    () => fanOutRevisionWheres(startTagId, endTagId, originSpaceIds),
+    [startTagId, endTagId, originSpaceIds],
+  );
 
   const { data: revisions, isError } = useGetTaggedRevisionsQuery(
     {

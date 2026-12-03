@@ -49,7 +49,7 @@ import { ProblemList } from './StageProblem';
 import { StageReviewBox } from './StageReviewActions';
 import { StageReviewDetails } from './StageReviewDetails';
 import { stageCardCopy } from './stageCardCopy';
-import { spaceLink, spaceListSegments } from './stageCopyParts';
+import { spaceListSegments } from './stageCopyParts';
 import { gateLabels, splitGatedItems } from './stageFailure';
 import { hasTheChangeIds } from './stageHasTheChange';
 import {
@@ -322,9 +322,9 @@ function LineText({ line, model, dryRunStatus }: LineTextProps) {
       return (
         <>
           <LogName>{body.invocation ? copy.definedHere : copy.madeHere}</LogName>
-          {body.space !== undefined ? (
+          {body.spaces.length > 0 ? (
             <LogStatus>
-              <CopyText parts={[spaceLink(body.space)]} links={links} />
+              <CopyText parts={spaceListSegments(body.spaces)} links={links} />
             </LogStatus>
           ) : null}
         </>

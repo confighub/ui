@@ -21,10 +21,8 @@ const EMPTY: ChangeOrderChangeSet[] = [];
 
 export function useChangeOrderChangeSets(args: {
   changeOrderId?: string;
-  baseSpaceId?: string;
-  updateType?: string;
-  ownSpaceReached: boolean;
-  inScopeSpaceIds?: readonly string[];
+  /** The ChangeOrder's Origins (`changeOrderOrigins`). */
+  originSpaceIds: readonly string[];
   adoptedEndTagId?: string;
 }): ChangeOrderChangeSets {
   const where = changeOrderChangeSetWhere(args);

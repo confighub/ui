@@ -18,7 +18,7 @@ import type {
 } from '../reviews/changeOrderReviewTypes';
 import type { ChangeOrderDetail } from '../useChangeOrderDetail';
 import type { ChangeOrderHistory } from '../useChangeOrderHistory';
-import { isReviewRequirementGate } from './stageCardParts';
+import { isReviewRequirementGate, namedOrigins } from './stageCardParts';
 import { gateWaitsFor } from './stageCardState';
 import {
   type StageLogApproval,
@@ -218,7 +218,7 @@ export function useStageLog({ model, detail, stage, history, coReviews }: StageL
     const releaseName = releaseSummary?.requirements[0]?.name;
     const ranCount = releaseRanCount(
       sequenceStage?.spaceIds ?? [],
-      detail.skippedSpaceId,
+      detail.skippedSpaceIds,
       detail.releaseTargetOf,
       detail.progress,
     );
@@ -232,14 +232,7 @@ export function useStageLog({ model, detail, stage, history, coReviews }: StageL
       state,
       stage: model.stage,
       ...(previousStage === undefined ? {} : { previousStage }),
-      ...(detail.baseSpaceId === undefined
-        ? {}
-        : {
-            sourceSpace: {
-              spaceId: detail.baseSpaceId,
-              name: detail.baseSpaceSlug ?? model.nameOfSpace(detail.baseSpaceId),
-            },
-          }),
+      sourceSpaces: namedOrigins(detail),
       ...(arrival === undefined ? {} : { arrival }),
       spaceCount: model.spaceCount,
       targetCount: model.releaseTargetCount,

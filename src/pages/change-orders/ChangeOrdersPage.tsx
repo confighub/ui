@@ -47,7 +47,7 @@ import UpdateOutlinedIcon from '@mui/icons-material/UpdateOutlined';
 import { ChangeOrderGateList } from '../x/apps/change-order/ChangeOrderGateList';
 import { changeOrderCopy, stageDisplayName } from '../x/apps/change-order/changeOrderCopy';
 import { changeOrdersConsoleCopy } from '../x/apps/change-order/changeOrdersConsoleCopy';
-import { changeOrderOwnSpaceReached } from '../x/apps/change-order/changeOrderStages';
+import { changeOrderOriginsReached } from '../x/apps/change-order/changeOrderStages';
 import { componentSpaceDeepLink } from '../x/apps/change-order/changeOrdersConsoleModel';
 import { unitLinksHref } from '../unit-detail/unitDetailHrefs';
 import type { ConsoleState } from '../x/apps/change-order/changeOrdersConsoleModel';
@@ -92,7 +92,8 @@ import { useSharedDiffColumns } from './useSharedDiffColumns';
 import { SpaceLabelsContext } from './components/spaceLabelsContext';
 import { NameList, SpacesMoreButton } from './components/SpaceListing';
 import { UnitDiffRow } from './components/UnitDiffRow';
-import { Fact, FactLink, OpenedAt, StateChip, SummaryCard } from './components/SummaryFacts';
+import { Fact, FactLink, OpenedAt, StateChip, SummaryCard, SummaryTitle } from './components/SummaryFacts';
+import { OriginSpaces } from './components/OriginSpaces';
 import { useChangeOrderDetail, type ChangeOrderSpace } from './useChangeOrderDetail';
 import { useChangeOrderImageChanges } from './useChangeOrderImageChanges';
 import { useChangeOrderChangeSets } from './useChangeOrderChangeSets';
@@ -543,15 +544,15 @@ export default function ChangeOrdersPage() {
 
   /** A rail node's address: the URL is the whole selection state. */
   const hrefForStage = useCallback(
-    (stageId: string) => changeOrderPath(detail.baseSpaceSlug, detail.slug, stageId),
-    [detail.baseSpaceSlug, detail.slug],
+    (stageId: string) => changeOrderPath(detail.spaceSlug, detail.slug, stageId),
+    [detail.spaceSlug, detail.slug],
   );
   const sourceSummary = useMemo(() => {
     if (detail.invocationSource !== undefined) return detail.invocationSource.slug ?? '';
-    return namesText(
-      (detail.fanOutSource?.spaceIds ?? []).map((spaceId) => detail.fanOutSource?.spaceNameBySpaceId.get(spaceId) ?? spaceId),
-    );
-  }, [detail.invocationSource, detail.fanOutSource]);
+    // Every Origin's name, or nothing until they have all been read: never an id.
+    if (detail.originSpaces.some((space) => space.slug === undefined)) return '';
+    return namesText(detail.originSpaces.map((space) => space.slug ?? ''));
+  }, [detail.invocationSource, detail.originSpaces]);
 
   /**
    * The stage whose panel this page shows, or `undefined` for none.
@@ -602,10 +603,10 @@ export default function ChangeOrdersPage() {
     if (acted === undefined || stageHasWorkLeft(acted, { nextStageId: detail.nextStageId, stageHasReleaseTargets })) return;
     setActedNamed(null);
     navigate(
-      { pathname: changeOrderPath(detail.baseSpaceSlug, detail.slug), search, hash },
+      { pathname: changeOrderPath(detail.spaceSlug, detail.slug), search, hash },
       { replace: true, state: { [MOVED_ON_STATE]: true } },
     );
-  }, [actedNamed, stageParam, detail.isLoading, detail.stageStates, detail.nextStageId, stageHasReleaseTargets, detail.baseSpaceSlug, detail.slug, navigate, search, hash]);
+  }, [actedNamed, stageParam, detail.isLoading, detail.stageStates, detail.nextStageId, stageHasReleaseTargets, detail.spaceSlug, detail.slug, navigate, search, hash]);
   /*
    * Complete is the open step when the address names it, and also when the bare address has no stage
    * left to open: every stage done, so the page moves on to Complete after the last release.
@@ -742,7 +743,7 @@ export default function ChangeOrdersPage() {
 
   const changes = useChangeOrderConsoleChanges({
     changeOrderId: detail.changeOrderId,
-    baseSpaceId: detail.baseSpaceId,
+    originSpaceIds: detail.originSpaceIds,
     fanOutSource: detail.fanOutSource,
     runsInvocation: detail.invocationSource !== undefined,
     inScopeSpaceIds: detail.inScopeSpaceIds,
@@ -757,10 +758,7 @@ export default function ChangeOrdersPage() {
 
   const { changeSets } = useChangeOrderChangeSets({
     changeOrderId: detail.found ? detail.changeOrderId : undefined,
-    baseSpaceId: detail.baseSpaceId,
-    updateType: detail.updateType,
-    ownSpaceReached: detail.ownSpaceReached,
-    inScopeSpaceIds: detail.inScopeSpaceIds,
+    originSpaceIds: detail.originSpaceIds,
     adoptedEndTagId: detail.adoptedEndTagId,
   });
 
@@ -833,20 +831,20 @@ export default function ChangeOrdersPage() {
   /*
    * IMAGE CHANGES: the hero card above the source diff.
    *
-   * A fan-out ChangeOrder makes its change in Units outside its own Space, and
-   * an Invoke ChangeOrder's change is what running its Invocation writes, so the
-   * diff of the ChangeOrder's own Space says nothing for either. Their hero is
+   * A fan-out ChangeOrder makes its change in only the Units of its Origins its
+   * Links read, and an Invoke ChangeOrder's change is what running its Invocation
+   * writes, so the diff over the Origins says nothing useful for either. Their hero is
    * read from the source diffs this page already holds, not from a request. The
    * status says whether they are still arriving or could not be read, so an
    * empty diff there is never shown as "No image change".
    */
   const sourceDataStatus = changes.fanOutSourceStatus ?? changes.invocationSourceStatus;
   const readsSourceData = sourceDataStatus !== undefined;
-  const heroEligible = readsSourceData || changeOrderOwnSpaceReached(detail.updateType);
-  const ownSpaceImageChanges = useChangeOrderImageChanges({
+  const heroEligible = readsSourceData || changeOrderOriginsReached(detail.updateType);
+  const originImageChanges = useChangeOrderImageChanges({
     changeOrderId: detail.changeOrderId,
-    baseSpaceId: detail.baseSpaceId,
-    skip: !heroEligible || readsSourceData || detail.changeOrderId === undefined || detail.baseSpaceId === undefined,
+    originSpaceIds: detail.originSpaceIds,
+    skip: !heroEligible || readsSourceData || detail.changeOrderId === undefined || detail.originSpaceIds.length === 0,
   });
   const sourceDataImageChanges = useMemo(
     () =>
@@ -855,7 +853,7 @@ export default function ChangeOrdersPage() {
         : imageChangesForSource(sourceDataStatus, [...changes.sourceGroupsByUnitId.values()]),
     [sourceDataStatus, changes.sourceGroupsByUnitId],
   );
-  const readImageChanges = sourceDataImageChanges ?? ownSpaceImageChanges;
+  const readImageChanges = sourceDataImageChanges ?? originImageChanges;
   /*
    * A re-read (after an action, a poll) keeps the image changes on screen: a hero that goes to
    * "loading" collapses the summary card and moves everything under it. A ref, so keeping it does
@@ -1043,7 +1041,7 @@ export default function ChangeOrdersPage() {
       endChangeOrder.request(intent, {
         changeOrderId: detail.changeOrderId ?? '',
         slug: detail.slug,
-        baseSpaceId: detail.baseSpaceId,
+        spaceId: detail.spaceId,
         startTagId: detail.startTagId,
         abortedReason: detail.abortedReason,
         progress: detail.progress,
@@ -1059,7 +1057,7 @@ export default function ChangeOrdersPage() {
   const goToReview = useCallback(
     (action: ReviewBandAction, target: string | undefined) => {
       const needsSelect = target !== undefined && target !== selectedStage?.stageId;
-      if (needsSelect) navigate(changeOrderPath(detail.baseSpaceSlug, detail.slug, target));
+      if (needsSelect) navigate(changeOrderPath(detail.spaceSlug, detail.slug, target));
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       // The review is often on another stage's card, which renders some time after it is selected.
       let waits = 0;
@@ -1094,7 +1092,7 @@ export default function ChangeOrdersPage() {
       if (needsSelect) window.setTimeout(go, 100);
       else go();
     },
-    [selectedStage?.stageId, navigate, detail.baseSpaceSlug, detail.slug],
+    [selectedStage?.stageId, navigate, detail.spaceSlug, detail.slug],
   );
   /**
    * The step whose card has the band's review form, by the rule every card follows
@@ -1386,24 +1384,13 @@ export default function ChangeOrdersPage() {
             >
             <Box sx={{ minWidth: 0 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                <Box
-                  component="h1"
+                <SummaryTitle
                   ref={titleRef}
-                  tabIndex={-1}
-                  data-testid="change-order-title"
-                  sx={{
-                    outline: 'none',
-                    fontSize: changeOrderType.size.display,
-                    lineHeight: changeOrderType.lineHeight.tight,
-                    fontWeight: changeOrderType.weight.strong,
-                    fontFamily: changeOrderFontMono,
-                    letterSpacing: '-0.015em',
-                    margin: 0,
-                    color: changeOrderInk.default,
-                  }}
-                >
-                  {detail.slug}
-                </Box>
+                  focusable
+                  testId="change-order-title"
+                  slug={detail.slug}
+                  space={{ spaceId: detail.spaceId, slug: detail.spaceSlug }}
+                />
                 {/*
                   The DERIVED verdict, not the server's `State` field. `State` is
                   computed from promotion and release counts alone and never
@@ -1456,12 +1443,8 @@ export default function ChangeOrdersPage() {
                     detail.componentName
                   )}
                 </Fact>
-                <Fact term="Base Space" icon={FolderOutlinedIcon}>
-                  {detail.baseSpaceSlug === undefined || detail.baseSpaceId === undefined ? (
-                    detail.baseSpaceSlug ?? '—'
-                  ) : (
-                    <FactLink href={`/spaces/${detail.baseSpaceId}`}>{detail.baseSpaceSlug}</FactLink>
-                  )}
+                <Fact term={detail.originSpaces.length === 1 ? 'Origin Space' : 'Origin Spaces'} icon={FolderOutlinedIcon}>
+                  <OriginSpaces spaces={detail.originSpaces} invokes={detail.invocationSource !== undefined || detail.updateType === 'Invoke'} />
                 </Fact>
                 <Fact term="Update type" icon={SyncAltOutlinedIcon}>{detail.updateType ?? '—'}</Fact>
                 {/*
@@ -1492,7 +1475,7 @@ export default function ChangeOrdersPage() {
                   {detail.scopedSpaces === null ? (
                     'Not reported by the server'
                   ) : (
-                    <ScopeSpaces spaces={detail.scopedSpaces} />
+                    <ScopeSpaces spaces={detail.scopedSpaces.filter((space) => detail.inScopeSpaceIds?.includes(space.spaceId))} />
                   )}
                 </Fact>
                 <Fact term="Opened" icon={CalendarTodayOutlinedIcon}>
@@ -1680,7 +1663,7 @@ export default function ChangeOrdersPage() {
                 The ChangeSets the change was made in, with their Descriptions, ahead of the
                 diff: what the change is meant to be, then what it did.
               */}
-              <ChangeOrderChangeSets changeSets={changeSets} baseSpaceId={detail.baseSpaceId} />
+              <ChangeOrderChangeSets changeSets={changeSets} changeOrderSpaceId={detail.spaceId} />
               {heroEligible ? (
                 <ImageChangeSummary
                   changes={imageChanges}

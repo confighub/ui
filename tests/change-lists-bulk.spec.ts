@@ -143,7 +143,8 @@ test.describe('ChangeOrders of one rollout', () => {
       const slug = `rollout-${suffix}-${RandomSlugGenerator.randomSlugName()}`;
       const created = (await api.createChangeOrder({
         spaceId,
-        changeOrder: { Slug: slug, InScopeSpaceIDs: [spaceId], Annotations: { Trigger: trigger } } as never,
+        // No scope: the Space it is made in, which takes from no other, is its Origin.
+        changeOrder: { Slug: slug, Annotations: { Trigger: trigger } } as never,
       })) as { ChangeOrderID: string };
       orders.push({ spaceId, changeOrderId: created.ChangeOrderID, slug });
     }

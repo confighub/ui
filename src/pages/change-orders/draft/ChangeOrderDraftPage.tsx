@@ -306,6 +306,7 @@ export default function ChangeOrderDraftPage() {
                   pastChangeOrders={context.pastChangeOrders}
                   kindOf={kindOfPast}
                   takenSlugs={context.takenSlugs}
+                  {...(context.baseSpace === undefined ? {} : { space: context.baseSpace })}
                   componentName={componentName}
                   nameStem={nameStem}
                   onChange={update}

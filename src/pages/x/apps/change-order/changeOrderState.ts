@@ -44,14 +44,14 @@ const EMPTY_RELEASES: ReadonlyMap<string, CarryingRelease> = new Map();
 
 /** What `deriveProgress` needs off the ChangeOrder. */
 export interface ChangeOrderProgressInput {
-  /** ChangeOrder.SpaceID — the Space it resides in, i.e. the base. */
-  changeOrderSpaceId: string | undefined;
+  /** The ChangeOrder's Origins (`changeOrderOrigins`): where the change comes from. */
+  originSpaceIds: readonly string[];
   /**
-   * Whether that Space holds the change before anything is promoted into it
-   * (`changeOrderOwnSpaceReached`). It decides how a real answer is told from
-   * a missing one — see `deriveProgress`.
+   * Whether the Origins count as having taken the change before anything is
+   * promoted (`changeOrderOriginsReached`). It decides how a real answer is told
+   * from a missing one — see `deriveProgress`.
    */
-  ownSpaceReached: boolean;
+  originsReached: boolean;
   /** ChangeOrderRead.State, exactly as it arrived. */
   state: string | undefined;
   /** ChangeOrderRead.ResolvedSpaceIDs, exactly as it arrived. `undefined` matters. */
@@ -89,28 +89,27 @@ export interface ChangeOrderProgressInput {
  * told nothing has been promoted.
  *
  * The discriminator is that `ResolvedSpaceIDs` contains the Spaces that have
- * taken the change "plus the Space it resides in" — so the ChangeOrder's own
- * Space is ALWAYS a member of a genuine answer. It can never legitimately be
- * empty, and it can never legitimately omit the base. If either holds, the
- * derivation did not run, and the honest report is "unavailable".
+ * taken the change plus the ChangeOrder's Origins — so each Origin is ALWAYS a
+ * member of a genuine answer. It can never legitimately be empty, and it can
+ * never legitimately omit an Origin. If either holds, the derivation did not
+ * run, and the honest report is "unavailable".
  *
  * One check covers three separate ways of being silently wrong: a server that
  * predates the feature, a derivation failure in production, and reading the
  * unwrapped POST shape where the wrapped GET shape was expected (which yields
  * `undefined` for every ChangeOrder).
  *
- * THAT DISCRIMINATOR HOLDS ONLY WHERE THE BASE HAS THE CHANGE FROM THE START.
- * An Invoke or fan-out ChangeOrder's own Space is resolved only once something
- * has been promoted into it, so before the first promotion the genuine answer
- * IS empty. For those the discriminator is `State`, which the server sets in
+ * THAT DISCRIMINATOR HOLDS ONLY WHERE THE ORIGINS COUNT AS RESOLVED. An Invoke
+ * ChangeOrder has no Origins, and a fan-out ChangeOrder's are not counted, so
+ * before the first promotion the genuine answer IS empty. For those the discriminator is `State`, which the server sets in
  * the same pass that derives these fields and leaves unset when that pass
  * fails — except `Aborted`, which it sets beforehand without asking the Links
  * anything, and so proves nothing on its own.
  */
 export function deriveProgress(input: ChangeOrderProgressInput): ChangeOrderProgress {
   const {
-    changeOrderSpaceId,
-    ownSpaceReached,
+    originSpaceIds,
+    originsReached,
     state,
     resolvedSpaceIds,
     releasedSpaceIds,
@@ -119,12 +118,12 @@ export function deriveProgress(input: ChangeOrderProgressInput): ChangeOrderProg
     releases,
   } = input;
 
-  if (ownSpaceReached) {
+  if (originsReached) {
     if (resolvedSpaceIds === undefined || resolvedSpaceIds.length === 0) {
       return unavailableProgress();
     }
-    // The base must be in there. If it is not, we are not looking at a real answer.
-    if (changeOrderSpaceId !== undefined && !resolvedSpaceIds.includes(changeOrderSpaceId)) {
+    // Every Origin must be in there. If one is not, we are not looking at a real answer.
+    if (originSpaceIds.some((spaceId) => !resolvedSpaceIds.includes(spaceId))) {
       return unavailableProgress();
     }
   } else {
@@ -141,7 +140,7 @@ export function deriveProgress(input: ChangeOrderProgressInput): ChangeOrderProg
     // means nothing has been released yet.
     releasedSpaceIds: new Set(releasedSpaceIds ?? []),
     /*
-     * The restore fields carry no base-Space invariant to check them against,
+     * The restore fields carry no Origin invariant to check them against,
      * and they need none: a ChangeOrder that has never been restored has no
      * restore Tag to read and so reports nothing here, which is the ordinary
      * case rather than a derivation failure. Empty means "nothing has been
@@ -173,9 +172,9 @@ function unavailableProgress(): ChangeOrderProgress {
 /**
  * Whether a Space has taken the change.
  *
- * Where the base holds the change from the start (`changeOrderOwnSpaceReached`)
- * it is excluded from every count elsewhere, but it HAS taken the change by
- * definition — it is where the change was made — so it reports true here.
+ * Where the Origins count as resolved (`changeOrderOriginsReached`) they are
+ * excluded from every count elsewhere, but they HAVE taken the change by
+ * definition — it comes from them — so they report true here.
  */
 export function hasTakenChange(progress: ChangeOrderProgress, spaceId: string): boolean {
   return progress.resolvedSpaceIds.has(spaceId);

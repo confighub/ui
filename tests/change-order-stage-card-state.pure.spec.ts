@@ -472,8 +472,9 @@ test.describe('stageFailure', () => {
       Spaces: [{ SpaceID: 's3', SpaceSlug: 'prod-us', Action: 'Skipped', Message: 'add the space to its InScopeSpaceIDs first' }],
     };
     expect(stageFailure(failureInput({ promotionFailures: [skipped] }))?.outOfScope).toBe(true);
-    // The ChangeOrder's own Space is skipped on purpose.
-    expect(stageFailure(failureInput({ baseSpaceId: 's3', promotionFailures: [skipped] }))).toBeNull();
+    // An Origin is skipped on purpose, and the server says so.
+    const origin = { ...skipped, Spaces: [{ SpaceID: 's3', SpaceSlug: 'prod-us', Action: 'Skipped', Reason: 'Origin' }] };
+    expect(stageFailure(failureInput({ promotionFailures: [origin] }))).toBeNull();
   });
 });
 
@@ -666,6 +667,7 @@ test.describe('whether the change has reached the stage before', () => {
   test('a stage that holds the change itself never says "Shown once"', () => {
     const base = {
       isSource: false,
+      origins: [],
       targets: ['p1'],
       fieldCount: 0,
       sameEverywhere: false,
@@ -696,8 +698,8 @@ test.describe('the Space marks', () => {
   });
 
   test('no "0 Spaces" while the stage’s Spaces are unknown', () => {
-    expect(changeScope({ isSource: false, targetCount: 0, sameEverywhere: false })).toEqual([]);
-    expect(segmentsText(changeScope({ isSource: false, targetCount: 3, sameEverywhere: false })[0])).toBe('3 Spaces');
+    expect(changeScope({ isSource: false, origins: [], targetCount: 0, sameEverywhere: false })).toEqual([]);
+    expect(segmentsText(changeScope({ isSource: false, origins: [], targetCount: 3, sameEverywhere: false })[0])).toBe('3 Spaces');
   });
 });
 

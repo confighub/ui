@@ -138,23 +138,23 @@ export interface ChangeOrderGateContext {
   /** The Attestation requirements the governing workflow declared, likewise. */
   attestationPrerequisites?: readonly ChangeWorkflowAttestationPrerequisite[];
   /**
-   * The ChangeOrder's own Space holds the change from the start
-   * (`changeOrderOwnSpaceReached`). Then the server evaluates the FIRST stage's
-   * prerequisites over that Space (`evaluateStageGates`), and so does this
-   * page: `previousStageSpaces` is the own Space. Absent or false keeps the
+   * The ChangeOrder's Origins count as having the change from the start
+   * (`changeOrderOriginsReached`). Then the server evaluates the FIRST stage's
+   * prerequisites over each Origin (`evaluateStageGates`), and so does this
+   * page: `previousStageSpaces` are the Origins. Absent or false keeps the
    * first stage ungated, which is what the server does for Invoke and fan-out
    * ChangeOrders.
    */
-  ownSpaceReached?: boolean;
+  originsReached?: boolean;
 }
 
 /**
  * Build the gates for one stage.
  *
- * ── THE FIRST STAGE IS UNGATED, UNLESS ITS OWN SPACE HOLDS THE CHANGE ─────
+ * ── THE FIRST STAGE IS UNGATED, UNLESS ITS ORIGINS HOLD THE CHANGE ─────────
  *
- * When `ownSpaceReached` is set, the server evaluates the first stage's
- * prerequisites over the ChangeOrder's own Space (`evaluateStageGates` in
+ * When `originsReached` is set, the server evaluates the first stage's
+ * prerequisites over the ChangeOrder's Origins (`evaluateStageGates` in
  * `internal/views/promote_gates.go`), and this builds those gates over it.
  * The rest of this note is the case without it.
  *
@@ -162,12 +162,12 @@ export interface ChangeOrderGateContext {
  * the model says why: a Stage's prerequisites "are evaluated over every Space of
  * the Stage ahead of this one … The first Stage's are therefore never
  * evaluated" (internal/models/changeworkflow.go). Nothing precedes the first
- * Stage but the base Space the change was authored in, which holds the change by
- * definition and is not a ChangeOrder target.
+ * Stage but the Origins the change comes from, which hold the change by
+ * definition and are not ChangeOrder targets.
  *
  * `buildChangeOrderSequence` gives the first real stage the synthetic source row as
  * its predecessor, so BOTH shapes mean "nothing precedes this" and both return
- * no gates. Judging the base instead would hold every first promotion behind a
+ * no gates. Judging the Origins instead would hold every first promotion behind a
  * gate the CLI never applies, and a refusal issued routinely is a refusal
  * nobody reads when it finally matters.
  *
@@ -204,8 +204,8 @@ export function buildGatesForStage(context: ChangeOrderGateContext): ChangeOrder
   if (stage.isSource) return [];
   if (stage.previousStageId === null) return [];
   if (stage.isFirst) {
-    // The own Space holds the change by definition, so only the declared prerequisites are gates.
-    if (context.ownSpaceReached !== true) return [];
+    // The Origins hold the change by definition, so only the declared prerequisites are gates.
+    if (context.originsReached !== true) return [];
     return stage.prerequisites.map((name) => ({ ...evaluatePrerequisite(name, context), prerequisite: name }));
   }
 

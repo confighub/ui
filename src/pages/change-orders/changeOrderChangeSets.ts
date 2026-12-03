@@ -10,10 +10,10 @@
  * Description is the change in its author's words. There may be several: nothing stops one
  * ChangeOrder from bracketing more than one ChangeSet, or none.
  *
- * The source is the base Space for a ChangeOrder made there, and the Spaces outside its scope
- * for a fan-out one -- the same split `fanOutRevisionWheres` makes. Promotions stamp the Revisions
- * they write in the Spaces in scope too, so the Space has to be constrained either way. An Invoke
- * ChangeOrder has made no change anywhere yet, so there is nothing to look for.
+ * The source is the ChangeOrder's Origins (`changeOrderOrigins`), as `fanOutRevisionWheres` reads
+ * them too. Promotions stamp the Revisions they write in the Spaces in scope as well, so the
+ * Spaces have to be constrained. An Invoke ChangeOrder has no Origins: it has made no change
+ * anywhere yet, so there is nothing to look for.
  */
 
 import type { ExtendedRevisionRead } from '@confighub/rtk-query';
@@ -37,21 +37,13 @@ export interface ChangeOrderChangeSet {
 /** The where clause, or `undefined` when there is no source to look in. */
 export function changeOrderChangeSetWhere(args: {
   changeOrderId?: string;
-  baseSpaceId?: string;
-  updateType?: string;
-  ownSpaceReached: boolean;
-  inScopeSpaceIds?: readonly string[];
+  /** The ChangeOrder's Origins (`changeOrderOrigins`). */
+  originSpaceIds: readonly string[];
 }): string | undefined {
-  const { changeOrderId, baseSpaceId, updateType, ownSpaceReached, inScopeSpaceIds } = args;
-  if (changeOrderId === undefined || updateType === 'Invoke') return undefined;
-  const changeSetRevisions = `ChangeOrders ? '${changeOrderId}' AND ChangeSetID IS NOT NULL`;
-  if (ownSpaceReached) {
-    return baseSpaceId === undefined ? undefined : `${changeSetRevisions} AND SpaceID = '${baseSpaceId}'`;
-  }
-  const inScope = [...(inScopeSpaceIds ?? [])].sort();
-  return inScope.length === 0
-    ? changeSetRevisions
-    : `${changeSetRevisions} AND SpaceID NOT IN (${inScope.map((id) => `'${id}'`).join(', ')})`;
+  const { changeOrderId, originSpaceIds } = args;
+  if (changeOrderId === undefined || originSpaceIds.length === 0) return undefined;
+  const origins = [...originSpaceIds].sort().map((id) => `'${id}'`).join(', ');
+  return `ChangeOrders ? '${changeOrderId}' AND ChangeSetID IS NOT NULL AND SpaceID IN (${origins})`;
 }
 
 /** One entry per ChangeSet, earliest first. */

@@ -587,7 +587,7 @@ export const stageCardCopy = {
   change: {
     titleBefore: 'What this promotion writes',
     titleAfter: 'What the change wrote',
-    scopeIn: (base: NamedSpace): CopySegment[] => [seg.text('In '), spaceLink(base)],
+    scopeIn: (origins: readonly NamedSpace[]): CopySegment[] => [seg.text('In '), ...spaceListSegments(origins)],
     scopeMadeIn: (sources: readonly NamedSpace[]): CopySegment[] => [seg.text('Made in '), ...spaceListSegments(sources)],
     scopeSpaces: (n: number) => plural(n, 'Space'),
     scopeSameEverywhere: (n: number) => `Same in all ${plural(n, 'Space')}`,

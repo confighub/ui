@@ -29,7 +29,6 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import CalendarTodayOutlinedIcon from '@mui/icons-material/CalendarTodayOutlined';
 import DataObjectOutlinedIcon from '@mui/icons-material/DataObjectOutlined';
-import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import PersonOutlineOutlinedIcon from '@mui/icons-material/PersonOutlineOutlined';
 
 import { useBulkPatchUnitsMutation } from '@confighub/rtk-query';
@@ -44,7 +43,7 @@ import {
   changeOrderType,
 } from '../change-orders/changeOrdersTokens';
 import { FullDiffDisclosure, ImageChangeSummary } from '../change-orders/components/ImageChangeHero';
-import { Fact, FactLink, OpenedAt, StateChip, SummaryCard } from '../change-orders/components/SummaryFacts';
+import { Fact, OpenedAt, StateChip, SummaryCard, SummaryTitle } from '../change-orders/components/SummaryFacts';
 import { UnitDiffRow } from '../change-orders/components/UnitDiffRow';
 import { ReviewCommentsProvider } from '../change-orders/review-comments/ReviewCommentsProvider';
 import { ReviewConversation } from '../change-orders/review-comments/ReviewConversation';
@@ -245,21 +244,11 @@ export function ChangeSetDetailView({ detail, onNotice }: { detail: ChangeSetDet
         <Box sx={{ padding: '18px 20px', display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 220px', gap: '0 32px' }}>
           <Box sx={{ minWidth: 0 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <Box
-                component="h1"
-                sx={{
-                  fontSize: changeOrderType.size.display,
-                  lineHeight: changeOrderType.lineHeight.tight,
-                  fontWeight: changeOrderType.weight.strong,
-                  fontFamily: changeOrderFontMono,
-                  letterSpacing: '-0.015em',
-                  margin: 0,
-                  color: changeOrderInk.default,
-                  overflowWrap: 'anywhere',
-                }}
-              >
-                {slug}
-              </Box>
+              <SummaryTitle
+                testId="change-set-title"
+                slug={slug}
+                space={{ spaceId: changeSet.SpaceID, slug: changeSet.SpaceSlug }}
+              />
               {changeSet.State ? <StateChip label={changeSet.State} tone={changeSetStateTone(changeSet.State)} /> : null}
             </Box>
             {changeSet.Description?.trim() ? (
@@ -281,9 +270,6 @@ export function ChangeSetDetailView({ detail, onNotice }: { detail: ChangeSetDet
               component="dl"
               sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '14px', margin: '16px 0 0' }}
             >
-              <Fact term="Space" icon={FolderOutlinedIcon}>
-                <FactLink href={`/spaces/${changeSet.SpaceID}`}>{changeSet.SpaceSlug ?? changeSet.SpaceID}</FactLink>
-              </Fact>
               <Fact term="Units" icon={DataObjectOutlinedIcon}>
                 <span data-testid="change-set-unit-count">
                   {detail.revisions === undefined ? '—' : `${detail.changedUnitIds.length} changed`}

@@ -105,7 +105,8 @@ test.describe('the Component filter', () => {
     looseOrderSlug = `${fx.appLabel}-loose-order`;
     const looseOrder = (await api.createChangeOrder({
       spaceId: looseSpaceId,
-      changeOrder: { Slug: looseOrderSlug, InScopeSpaceIDs: [looseSpaceId] } as never,
+      // Headed nowhere in particular: with no scope, the Space it is made in is its Origin.
+      changeOrder: { Slug: looseOrderSlug } as never,
     })) as { ChangeOrderID: string; UserID: string; Version: number };
     // Its creator, asked to review it: nobody else is known to exist in the test org.
     const patch = await hubApi.patch(`/api/space/${looseSpaceId}/change_order/${looseOrder.ChangeOrderID}`, {

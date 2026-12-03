@@ -30,8 +30,8 @@ import type { ChangeOrderChangeSet } from '../changeOrderChangeSets';
 
 interface ChangeOrderChangeSetsProps {
   changeSets: readonly ChangeOrderChangeSet[];
-  /** The ChangeOrder's own Space: a ChangeSet residing anywhere else is named with its Space. */
-  baseSpaceId?: string;
+  /** The Space the ChangeOrder resides in: a ChangeSet residing anywhere else is named with its Space. */
+  changeOrderSpaceId?: string;
 }
 
 /**
@@ -43,14 +43,14 @@ function unitListHref(unitIds: readonly string[]): string {
   return `/units?${new URLSearchParams({ [FILTER_URL_PARAMS.WHERE]: where }).toString()}`;
 }
 
-function changeSetName(changeSet: ChangeOrderChangeSet, baseSpaceId: string | undefined): string {
-  if (changeSet.spaceSlug === undefined || changeSet.spaceSlug === '' || changeSet.spaceId === baseSpaceId) {
+function changeSetName(changeSet: ChangeOrderChangeSet, changeOrderSpaceId: string | undefined): string {
+  if (changeSet.spaceSlug === undefined || changeSet.spaceSlug === '' || changeSet.spaceId === changeOrderSpaceId) {
     return changeSet.slug;
   }
   return `${changeSet.spaceSlug}/${changeSet.slug}`;
 }
 
-export function ChangeOrderChangeSets({ changeSets, baseSpaceId }: ChangeOrderChangeSetsProps) {
+export function ChangeOrderChangeSets({ changeSets, changeOrderSpaceId }: ChangeOrderChangeSetsProps) {
   if (changeSets.length === 0) return null;
   return (
     <Box
@@ -102,7 +102,7 @@ export function ChangeOrderChangeSets({ changeSets, baseSpaceId }: ChangeOrderCh
                   overflowWrap: 'anywhere',
                 }}
               >
-                {changeSetName(changeSet, baseSpaceId)}
+                {changeSetName(changeSet, changeOrderSpaceId)}
               </Box>
               {changeSet.state !== undefined && changeSet.state !== '' ? (
                 <Box

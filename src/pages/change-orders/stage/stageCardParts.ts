@@ -88,10 +88,10 @@ export function stageGatesAnswered(input: {
   membershipLoaded: boolean;
   workflow: ChangeWorkflowSpec | undefined;
   workflowCompleted: boolean;
-  ownSpaceReached: boolean;
+  originsReached: boolean;
   hasSpaces: boolean;
   serverAnswered: boolean;
-  /** The Spaces of the stage before (the own Space for the first stage), with their Release once read. */
+  /** The Spaces of the stage before (the Origins for the first stage), with their Release once read. */
   previousSpaces: readonly ({ release?: RunningRelease | null } | undefined)[];
 }): boolean {
   if (!input.membershipLoaded) return false;
@@ -100,7 +100,7 @@ export function stageGatesAnswered(input: {
   const prerequisites = index < 0 ? [] : (stages[index].Prerequisites ?? []);
   const asksServer =
     !input.workflowCompleted &&
-    (index > 0 || input.ownSpaceReached) &&
+    (index > 0 || input.originsReached) &&
     input.hasSpaces &&
     prerequisites.some((name) => onlyTheServerEvaluates(name, input.workflow?.CustomPrerequisites, input.workflow?.AttestationPrerequisites));
   if (asksServer && !input.serverAnswered) return false;
@@ -109,9 +109,18 @@ export function stageGatesAnswered(input: {
 }
 
 /**
+ * The ChangeOrder's Origins, by name, for "In" and "Made in". The name comes from the Space list,
+ * which holds every Space, whatever its labels. An Origin whose name has not been read yet is
+ * left out rather than shown by its id.
+ */
+export function namedOrigins(detail: { originSpaces: readonly { spaceId: string; slug?: string }[] }): NamedSpace[] {
+  return detail.originSpaces.flatMap((space) => (space.slug === undefined ? [] : [{ spaceId: space.spaceId, name: space.slug }]));
+}
+
+/**
  * The stage before, which every entry gate reads. Whether the change has reached
  * it, and whether its health has simply not reported yet, tell a gate that waits
- * from one that failed. The first stage reads the ChangeOrder's own Space instead,
+ * from one that failed. The first stage reads the ChangeOrder's Origins instead,
  * so it has no stage before.
  */
 export function previousStageOf(
@@ -181,25 +190,23 @@ export function sidebarMarks(
 
 /**
  * The change card's scope, as phrases: where the change was made (or "In" the
- * source Space), then how far it reaches: "Written to {n} of {N}" after a failed
+ * Origins, on the source card), then how far it reaches: "Written to {n} of {N}" after a failed
  * promotion, "Same in all {N} Spaces" when every line reaches every Space, else
  * the count.
  */
 export function changeScope(input: {
   isSource: boolean;
-  base?: NamedSpace;
-  /** A fan-out ChangeOrder's source Spaces, which stand in for the base. */
-  fanOutSources?: NamedSpace[];
+  /** The ChangeOrder's Origins, where the change was made. */
+  origins: readonly NamedSpace[];
   /** A failed promotion of this stage. */
   failure?: StageFailure;
   targetCount: number;
   sameEverywhere: boolean;
 }): CopySegment[][] {
   const copy = stageCardCopy.change;
-  if (input.isSource) return input.base === undefined ? [] : [copy.scopeIn(input.base)];
+  if (input.isSource) return input.origins.length === 0 ? [] : [copy.scopeIn(input.origins)];
   const scope: CopySegment[][] = [];
-  const sources = input.fanOutSources ?? (input.base === undefined ? [] : [input.base]);
-  if (sources.length > 0) scope.push(copy.scopeMadeIn(sources));
+  if (input.origins.length > 0) scope.push(copy.scopeMadeIn(input.origins));
   const total = input.targetCount;
   // No count before the stage's Spaces are known: "0 Spaces" would be a claim about an unread stage.
   if (total === 0 && input.failure === undefined) return scope;
@@ -220,8 +227,8 @@ export function changeScope(input: {
 export function changeCardModel(input: {
   isSource: boolean;
   verdict: ChangeOrderStageVerdict;
-  base?: NamedSpace;
-  fanOutSources?: NamedSpace[];
+  /** The ChangeOrder's Origins, where the change was made. */
+  origins: readonly NamedSpace[];
   failure?: StageFailure;
   targets: readonly string[];
   /** Fields the change writes in the stage, across its Spaces. */
@@ -241,8 +248,7 @@ export function changeCardModel(input: {
     written: input.isSource || input.verdict === 'promoted' || input.verdict === 'released',
     scope: changeScope({
       isSource: input.isSource,
-      ...(input.base === undefined ? {} : { base: input.base }),
-      ...(input.fanOutSources === undefined ? {} : { fanOutSources: input.fanOutSources }),
+      origins: input.origins,
       ...(input.failure === undefined ? {} : { failure: input.failure }),
       targetCount: input.targets.length,
       sameEverywhere: input.sameEverywhere,

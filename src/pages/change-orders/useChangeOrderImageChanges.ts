@@ -8,8 +8,8 @@ import { imageChangesOfRead, type ImageChanges } from './imageChange';
 
 export interface UseChangeOrderImageChangesArgs {
   changeOrderId: string | undefined;
-  /** The ChangeOrder's own Space, whose Units hold the change at the source. */
-  baseSpaceId: string | undefined;
+  /** The ChangeOrder's Origins (`changeOrderOrigins`), whose Units hold the change at the source. */
+  originSpaceIds: readonly string[];
   /** True to make no request: the row is off screen, or the ChangeOrder has no change of its own to read. */
   skip?: boolean;
 }
@@ -17,7 +17,7 @@ export interface UseChangeOrderImageChangesArgs {
 /**
  * The image moves and field summary of one ChangeOrder, at its source.
  *
- * One `GET /api/unit_diff` over the base Space, from the Revision before the
+ * One `GET /api/unit_diff` over the Origins, from the Revision before the
  * ChangeOrder to the ChangeOrder's own (`Before:ChangeOrder:<id>` →
  * `ChangeOrder:<id>`). A Unit the ChangeOrder never touched has no Revision on
  * either side and comes back with an empty diff, so it adds nothing.
@@ -29,19 +29,21 @@ export interface UseChangeOrderImageChangesArgs {
  * `Unit` tag (`changeOrderImageDiffApi`): the change a ChangeOrder makes at its
  * source does not move once made, so a Unit write elsewhere must not refetch it.
  *
- * Only for ChangeOrders whose own Space holds the change (`changeOrderOwnSpaceReached`).
- * For an Invoke or fan-out ChangeOrder the base Space diff is empty by
- * construction, and callers must pass `skip` rather than read that as
- * "No image change".
+ * Only for ChangeOrders whose Origins hold the change as their own Revisions
+ * (`changeOrderOriginsReached`). An Invoke ChangeOrder has no Origins, and a
+ * fan-out one's change is read over the Units its Links take from
+ * (`useFanOutImageChanges`), so callers must pass `skip` for those rather than
+ * read an empty diff as "No image change".
  */
 export function useChangeOrderImageChanges({
   changeOrderId,
-  baseSpaceId,
+  originSpaceIds,
   skip = false,
 }: UseChangeOrderImageChangesArgs): ImageChanges {
-  const ready = changeOrderId !== undefined && baseSpaceId !== undefined && changeOrderId !== '' && baseSpaceId !== '';
+  const origins = useMemo(() => [...originSpaceIds].sort(), [originSpaceIds]);
+  const ready = changeOrderId !== undefined && changeOrderId !== '' && origins.length > 0;
   const { currentData, isError } = useGetChangeOrderSourceDiffQuery(
-    { baseSpaceId: baseSpaceId ?? '', changeOrderId: changeOrderId ?? '' },
+    { originSpaceIds: origins, changeOrderId: changeOrderId ?? '' },
     { skip: skip || !ready },
   );
 

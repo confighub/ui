@@ -241,9 +241,10 @@ way still hold there:
   workflow does not reorder a rollout already in flight. Each stage's `whereSpace` expression is
   resolved server-side to find its member Spaces.
 - **`ResolvedSpaceIDs` absent ≠ nothing promoted.** `setChangeOrderPropagation` swallows derivation
-  failures by design and returns 200 with the fields missing. The discriminator is that the set
-  always contains the ChangeOrder's own Space; if it does not, report progress as *unavailable*
-  rather than as zero.
+  failures by design and returns 200 with the fields missing. For UpgradeUnit and MergeUnits the
+  discriminator is that the set always contains every Origin (`OriginSpaceIDs`); if it does not,
+  report progress as *unavailable* rather than as zero. Invoke and fan-out ChangeOrders have no
+  Origins counted there, and `State` decides instead (`deriveProgress`).
 - **Values, never counts.** A diff reads real configuration data on both sides. Resolution is a
   claim about Link pointers and can legitimately disagree with the bytes.
 - **A local override is divergence from UPSTREAM, not from the incoming payload**, and the upstream

@@ -95,7 +95,8 @@ test.describe('ChangeSet page', () => {
     await expect(row.getByTestId('change-sets-row-action')).toHaveText('Open');
     await row.getByRole('link', { name: `Open ChangeSet ${slug}`, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/change-sets/${spaceSlug}/${slug}$`));
-    await expect(page.getByRole('heading', { level: 1, name: slug, exact: true })).toBeVisible({ timeout: 30000 });
+    // The title is the ChangeSet's path: its Space, then its slug.
+    await expect(page.getByRole('heading', { level: 1, name: `${spaceSlug}/${slug}`, exact: true })).toBeVisible({ timeout: 30000 });
   });
 
   test('the page shows what the ChangeSet changed', async ({ page }) => {

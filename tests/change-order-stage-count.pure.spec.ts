@@ -75,8 +75,8 @@ function statesOf(
   reported: { resolved: string[]; released?: string[]; restored?: string[] },
 ): ChangeOrderStageState[] {
   const progress = deriveProgress({
-    changeOrderSpaceId: BASE,
-    ownSpaceReached: true,
+    originSpaceIds: [BASE],
+    originsReached: true,
     state: undefined,
     resolvedSpaceIds: [BASE, ...reported.resolved],
     releasedSpaceIds: reported.released,
@@ -105,8 +105,8 @@ function completionInput(sequence: ChangeOrderSequence, wf: ChangeWorkflowSpec, 
     workflow: wf,
     sequence,
     progress: deriveProgress({
-      changeOrderSpaceId: BASE,
-      ownSpaceReached: true,
+      originSpaceIds: [BASE],
+      originsReached: true,
       state: undefined,
       resolvedSpaceIds: [BASE, ...reported],
       releasedSpaceIds: reported,

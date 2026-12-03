@@ -661,11 +661,11 @@ export interface SourceDiffGroup {
 }
 
 /**
- * The image and version changes of a ChangeOrder whose change is not in its own Space.
+ * The image and version changes of a ChangeOrder whose change is not its Origins' own Revisions.
  *
- * A fan-out ChangeOrder (TransformPaths, Upsert, Insert) makes its change in Units
- * outside its own Space, and an Invoke ChangeOrder's change is what running its
- * Invocation writes, so the server's diff of the ChangeOrder's Space sees nothing for
+ * A fan-out ChangeOrder (TransformPaths, Upsert, Insert) makes its change in only the
+ * Units of its Origins its Links read, and an Invoke ChangeOrder's change is what running
+ * its Invocation writes, so the server's diff over the Origins is not the change for
  * either. The page already holds each source Unit's diff, read with `include=Context`
  * for the siblings an image is named by, so the same reader decides what counts as an
  * image or a version.

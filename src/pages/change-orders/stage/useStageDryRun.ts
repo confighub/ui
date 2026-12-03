@@ -79,7 +79,7 @@ export interface StageDryRunAnswer {
 export interface UseStageDryRunArgs {
   changeOrderId: string | undefined;
   /** The ChangeOrder's own Space: the one skip `summarisePromote` reads as benign. */
-  baseSpaceId: string | undefined;
+  spaceId: string | undefined;
   /** The stage on screen. An answer for any other stage is never shown. */
   stageId: string | undefined;
   /** The Spaces the promote would write: `promotionTargets(...)`, never stage membership. */
@@ -139,12 +139,12 @@ function answerIsCurrent(answer: StageDryRunAnswer | undefined, refreshKey: stri
 /** What an answer is about: one stage, its Spaces, one ChangeOrder. `''` when there is nothing to plan. */
 export function stageDryRunScope(
   changeOrderId: string | undefined,
-  baseSpaceId: string | undefined,
+  spaceId: string | undefined,
   stageId: string | undefined,
   targetSpaceIds: readonly string[],
   updateType?: string,
 ): string {
-  if (stageId === undefined || promoteHasNothingToDo(changeOrderId, baseSpaceId, targetSpaceIds)) return '';
+  if (stageId === undefined || promoteHasNothingToDo(changeOrderId, spaceId, targetSpaceIds)) return '';
   // The UpdateType decides the clearance sent, so an answer asked before it was known is another question.
   return `${changeOrderId}|${stageId}|${whereSpaceOf(targetSpaceIds)}|${updateType ?? ''}`;
 }
@@ -206,15 +206,15 @@ export function cachedStageDryRun(scope: string, refreshKey: string): StageDryRu
  */
 export function preloadStageDryRun(args: {
   changeOrderId: string | undefined;
-  baseSpaceId: string | undefined;
+  spaceId: string | undefined;
   stageId: string;
   targetSpaceIds: readonly string[];
   refreshKey: string;
   send?: Send;
   updateType?: string;
 }): Promise<void> {
-  const { changeOrderId, baseSpaceId, stageId, targetSpaceIds, refreshKey, send = authFetch, updateType } = args;
-  const scope = stageDryRunScope(changeOrderId, baseSpaceId, stageId, targetSpaceIds, updateType);
+  const { changeOrderId, spaceId, stageId, targetSpaceIds, refreshKey, send = authFetch, updateType } = args;
+  const scope = stageDryRunScope(changeOrderId, spaceId, stageId, targetSpaceIds, updateType);
   if (scope === '' || cachedStageDryRun(scope, refreshKey) !== undefined) return Promise.resolve();
   const key = `${scope}#${refreshKey}`;
   const already = preloading.get(key);
@@ -261,7 +261,7 @@ interface Inflight {
 export function useStageDryRun(args: UseStageDryRunArgs): StageDryRun {
   const {
     changeOrderId,
-    baseSpaceId,
+    spaceId,
     stageId,
     targetSpaceIds,
     enabled,
@@ -273,9 +273,9 @@ export function useStageDryRun(args: UseStageDryRunArgs): StageDryRun {
   } = args;
 
   const selector = whereSpaceOf(targetSpaceIds);
-  const nothingToPlan = stageId === undefined || promoteHasNothingToDo(changeOrderId, baseSpaceId, targetSpaceIds);
+  const nothingToPlan = stageId === undefined || promoteHasNothingToDo(changeOrderId, spaceId, targetSpaceIds);
   /** What an answer is about. One stage, its Spaces, one ChangeOrder: anything else is another question. */
-  const scope = stageDryRunScope(changeOrderId, baseSpaceId, stageId, targetSpaceIds, updateType);
+  const scope = stageDryRunScope(changeOrderId, spaceId, stageId, targetSpaceIds, updateType);
 
   const [state, setState] = useState<{ scope: string; answer?: StageDryRunAnswer; running: boolean }>({
     scope: '',
@@ -286,8 +286,8 @@ export function useStageDryRun(args: UseStageDryRunArgs): StageDryRun {
    * Refs for what the callbacks read when they run, not when they were made: a
    * focus event or a confirm arrives long after the render that bound it.
    */
-  const live = useRef({ scope, selector, refreshKey, changeOrderId, baseSpaceId, adoptPlan, send, nothingToPlan, updateType });
-  live.current = { scope, selector, refreshKey, changeOrderId, baseSpaceId, adoptPlan, send, nothingToPlan, updateType };
+  const live = useRef({ scope, selector, refreshKey, changeOrderId, spaceId, adoptPlan, send, nothingToPlan, updateType });
+  live.current = { scope, selector, refreshKey, changeOrderId, spaceId, adoptPlan, send, nothingToPlan, updateType };
   const generation = useRef(0);
   const inflight = useRef<Inflight | null>(null);
   const abort = useRef<AbortController | null>(null);

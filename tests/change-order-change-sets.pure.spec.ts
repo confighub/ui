@@ -43,32 +43,24 @@ function revision(
 }
 
 test.describe('changeOrderChangeSetWhere', () => {
-  test('reads the base Space for a ChangeOrder made there', () => {
-    expect(
-      changeOrderChangeSetWhere({ changeOrderId: CO, baseSpaceId: BASE, updateType: 'UpgradeUnit', ownSpaceReached: true }),
-    ).toBe(`ChangeOrders ? '${CO}' AND ChangeSetID IS NOT NULL AND SpaceID = '${BASE}'`);
+  test('reads the Origins, whose Revisions hold the change', () => {
+    expect(changeOrderChangeSetWhere({ changeOrderId: CO, originSpaceIds: [BASE] })).toBe(
+      `ChangeOrders ? '${CO}' AND ChangeSetID IS NOT NULL AND SpaceID IN ('${BASE}')`,
+    );
   });
 
-  test('reads outside the scope for a fan-out ChangeOrder, whose promotions stamp the Spaces in it', () => {
-    expect(
-      changeOrderChangeSetWhere({
-        changeOrderId: CO,
-        baseSpaceId: BASE,
-        updateType: 'Upsert',
-        ownSpaceReached: false,
-        inScopeSpaceIds: [PROD, DEV],
-      }),
-    ).toBe(`ChangeOrders ? '${CO}' AND ChangeSetID IS NOT NULL AND SpaceID NOT IN ('${DEV}', '${PROD}')`);
+  test('reads every Origin, and not the Spaces in scope that promotions stamp', () => {
+    expect(changeOrderChangeSetWhere({ changeOrderId: CO, originSpaceIds: [PROD, DEV] })).toBe(
+      `ChangeOrders ? '${CO}' AND ChangeSetID IS NOT NULL AND SpaceID IN ('${DEV}', '${PROD}')`,
+    );
   });
 
-  test('reads nothing for an Invoke ChangeOrder, which has made no change yet', () => {
-    expect(
-      changeOrderChangeSetWhere({ changeOrderId: CO, baseSpaceId: BASE, updateType: 'Invoke', ownSpaceReached: false }),
-    ).toBeUndefined();
+  test('reads nothing for an Invoke ChangeOrder, which has no Origins', () => {
+    expect(changeOrderChangeSetWhere({ changeOrderId: CO, originSpaceIds: [] })).toBeUndefined();
   });
 
   test('reads nothing before the ChangeOrder is known', () => {
-    expect(changeOrderChangeSetWhere({ baseSpaceId: BASE, ownSpaceReached: true })).toBeUndefined();
+    expect(changeOrderChangeSetWhere({ originSpaceIds: [BASE] })).toBeUndefined();
   });
 });
 

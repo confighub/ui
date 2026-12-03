@@ -98,18 +98,18 @@ export function warnProblemsOf(
 
 /**
  * How many Targets ran the stage's release: of the stage's Spaces a release publishes (those with
- * a release Target, less the one the promotion passes over), those the ChangeOrder reports
+ * a release Target, less those the promotion passes over), those the ChangeOrder reports
  * released. One Release in the stage is not all of them. `undefined` without progress from the
  * server: there is nothing to count, and the line keeps the Target count.
  */
 export function releaseRanCount(
   stageSpaceIds: readonly string[],
-  skippedSpaceId: string | undefined,
+  skippedSpaceIds: readonly string[],
   releaseTargetOf: (spaceId: string) => string | undefined,
   progress: { availability: string; releasedSpaceIds: ReadonlySet<string> },
 ): number | undefined {
   if (progress.availability !== 'available') return undefined;
-  return stageReleaseSpaceIds(stageSpaceIds, skippedSpaceId, releaseTargetOf).filter((id) =>
+  return stageReleaseSpaceIds(stageSpaceIds, skippedSpaceIds, releaseTargetOf).filter((id) =>
     progress.releasedSpaceIds.has(id),
   ).length;
 }
@@ -137,8 +137,8 @@ export interface StageLogInput {
   state: StageCardState;
   stage: { id: string; name: string };
   previousStage?: { stageId: string; name: string };
-  /** The Space a source stage was made in. */
-  sourceSpace?: NamedSpace;
+  /** The Spaces a source stage was made in: the ChangeOrder's Origins. */
+  sourceSpaces: readonly NamedSpace[];
   /** When the change arrived, and who promoted it into the stage before. */
   arrival?: { at: number; person?: StageLogPerson };
   /** The Spaces the stage's actions write into. */
@@ -256,7 +256,7 @@ export function releaseReviewHolds(
 /** What a history line says. The component words it (`stageLogCopy`). */
 export type StageLogBody =
   | { kind: 'arrival'; from?: { stageId: string; name: string }; spaceCount?: number }
-  | { kind: 'source'; space?: NamedSpace; invocation: boolean }
+  | { kind: 'source'; spaces: readonly NamedSpace[]; invocation: boolean }
   | { kind: 'gate'; gate: StageLogGate }
   | { kind: 'gateUnread'; gate: StageLogGate }
   | { kind: 'gateWaiting'; gate: StageLogGate }
@@ -389,7 +389,7 @@ function arrivalLine(input: StageLogInput, progressUnknown: boolean): StageLogLi
       glyph: '+',
       body: {
         kind: 'source',
-        ...(input.sourceSpace === undefined ? {} : { space: input.sourceSpace }),
+        spaces: input.sourceSpaces,
         invocation: state.kind === 'invocationSource',
       },
       meta,

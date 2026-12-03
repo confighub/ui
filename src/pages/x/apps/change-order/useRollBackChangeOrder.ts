@@ -54,7 +54,7 @@ import { nonMergeClearanceParam } from '@/utility/clearance-functions';
 
 export interface UseRollBackChangeOrderArgs {
   /** The Space the ChangeOrder resides in — the PATCH's path parameter. */
-  baseSpaceId: string | undefined;
+  spaceId: string | undefined;
   changeOrderId: string | undefined;
   /** `ChangeOrder.StartTagID`: what says which Units of a Space this ChangeOrder marked. */
   startTagId: string | undefined;
@@ -90,7 +90,7 @@ export interface RollBackRun {
 }
 
 export function useRollBackChangeOrder(args: UseRollBackChangeOrderArgs): RollBackRun {
-  const { baseSpaceId, changeOrderId, startTagId, changeOrderSlug, alreadyAborted, onSettled } = args;
+  const { spaceId, changeOrderId, startTagId, changeOrderSlug, alreadyAborted, onSettled } = args;
 
   const [patchChangeOrder] = usePatchChangeOrderMutation();
   const [listRevisions] = useLazyListAllRevisionsQuery();
@@ -197,7 +197,7 @@ export function useRollBackChangeOrder(args: UseRollBackChangeOrderArgs): RollBa
 
   const run = useCallback(
     async (reason: string, spaces: readonly { spaceId: string; label: string }[]) => {
-      if (baseSpaceId === undefined || changeOrderId === undefined) {
+      if (spaceId === undefined || changeOrderId === undefined) {
         return changeOrderCopy.abort.notReady;
       }
       setBusy(true);
@@ -222,7 +222,7 @@ export function useRollBackChangeOrder(args: UseRollBackChangeOrderArgs): RollBa
         if (!alreadyAborted) {
           try {
             await patchChangeOrder({
-              spaceId: baseSpaceId,
+              spaceId: spaceId,
               changeOrderId,
               body: { AbortedReason: reason },
             }).unwrap();
@@ -237,7 +237,7 @@ export function useRollBackChangeOrder(args: UseRollBackChangeOrderArgs): RollBa
         onSettled?.();
       }
     },
-    [baseSpaceId, changeOrderId, alreadyAborted, patchChangeOrder, publish, walk, onSettled],
+    [spaceId, changeOrderId, alreadyAborted, patchChangeOrder, publish, walk, onSettled],
   );
 
   const retry = useCallback(async () => {

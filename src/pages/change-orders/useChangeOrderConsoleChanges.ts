@@ -7,7 +7,7 @@
  *
  * Assembles the shipped pipeline rather than reproducing any part of it:
  * `useChangeOrderChanges` for the before/after values, `useChangeOrderBaseline` for the
- * base before the change (the resource identity of the source rows), and
+ * Origins before the change (the resource identity of the source rows), and
  * `buildChangeOrderMergedUnits` for the rows. Nothing here diffs anything itself.
  *
  * READS VALUES, NEVER COUNTS. `changeOrderChanges.ts` is explicit that
@@ -68,8 +68,8 @@ export interface ChangeOrderConsoleChanges {
   /** Unit id -> the Space it lives in, for anywhere a unit needs a `/units/:spaceId/:id` link built. */
   spaceIdByUnitId: ReadonlyMap<string, string>;
   /**
-   * The change AS AUTHORED — the subject of the page. At the base, or, for a
-   * fan-out ChangeOrder, in the source Units its Links take from.
+   * The change AS AUTHORED — the subject of the page. In the Units of the
+   * Origins, or, for a fan-out ChangeOrder, in the source Units its Links take from.
    *
    * ⚠️ NOT THE SAME QUESTION AS THE STAGE TREES BELOW IT, and the reference is
    * explicit that the pairing is the point: *"this is the value as authored,
@@ -118,7 +118,7 @@ export interface ChangeOrderConsoleChanges {
    */
   sourceDropped: number;
   /**
-   * Resource identities this ChangeOrder CREATES — Units at the base whose diff
+   * Resource identities this ChangeOrder CREATES — Units of the Origins whose diff
    * has no Revision before the change, only the one it ends at.
    *
    * Kept apart from `sourceGroupsByUnitId`, which shows such a Unit as its
@@ -379,16 +379,17 @@ function fanOutSourceChanges(
 
 export function useChangeOrderConsoleChanges(args: {
   changeOrderId: string | undefined;
-  baseSpaceId: string | undefined;
+  /** The ChangeOrder's Origins (`changeOrderOrigins`), whose Units hold the change. */
+  originSpaceIds: readonly string[];
   /**
    * Where a fan-out ChangeOrder's change was made. When present, "At the source" is
-   * those Units from the change's start to its end, and the base is not read for it:
-   * it has not been changed until something is promoted into it.
+   * those Units from the change's start to its end, and nothing else of the Origins
+   * is read for it.
    */
   fanOutSource: FanOutSource | undefined;
   /**
    * Whether the ChangeOrder runs an Invocation. It has made no change anywhere until it is
-   * promoted, so there is no authored change to diff, at the base or elsewhere.
+   * promoted, so there is no authored change to diff anywhere.
    */
   runsInvocation: boolean;
   /** `ChangeOrder.InScopeSpaceIDs`: where an Invoke ChangeOrder's Invocation runs. */
@@ -405,7 +406,7 @@ export function useChangeOrderConsoleChanges(args: {
 }): ChangeOrderConsoleChanges {
   const {
     changeOrderId,
-    baseSpaceId,
+    originSpaceIds,
     fanOutSource,
     runsInvocation,
     inScopeSpaceIds,
@@ -491,13 +492,11 @@ export function useChangeOrderConsoleChanges(args: {
     return index;
   }, [currentDataByUnitId]);
 
-  const baseUnitSlugById = useMemo(() => {
-    const index = new Map<string, string>();
-    for (const [unitId, ctx] of currentDataByUnitId) {
-      if (ctx.spaceId === baseSpaceId) index.set(unitId, ctx.slug);
-    }
-    return index;
-  }, [currentDataByUnitId, baseSpaceId]);
+  const originUnitCount = useMemo(
+    () => [...currentDataByUnitId.values()].filter((ctx) => originSpaceIds.includes(ctx.spaceId)).length,
+    [currentDataByUnitId, originSpaceIds],
+  );
+  const originsSorted = useMemo(() => [...originSpaceIds].sort(), [originSpaceIds]);
 
   const {
     groups: groupsByStageId,
@@ -553,20 +552,19 @@ export function useChangeOrderConsoleChanges(args: {
 
   const baseline = useChangeOrderBaseline({
     changeOrderId,
-    baseSpaceId,
-    baseUnitSlugById,
-    skip: skip || baseUnitSlugById.size === 0 || fanOutSource !== undefined || runsInvocation,
+    originSpaceIds: originsSorted,
+    skip: skip || originUnitCount === 0 || fanOutSource !== undefined || runsInvocation,
   });
 
   /*
-   * What the change made at the base: each base Unit from the ChangeOrder's start Tag to
-   * its end Tag. The same read, and so the same cache entry, as the image summary's.
+   * What the change made in the Origins: each of their Units from the ChangeOrder's start Tag
+   * to its end Tag. The same read, and so the same cache entry, as the image summary's.
    */
   const { currentData: baseDiffs, isError: baseDiffFailed } = useGetChangeOrderSourceDiffQuery(
-    { baseSpaceId: baseSpaceId ?? '', changeOrderId: changeOrderId ?? '' },
+    { originSpaceIds: originsSorted, changeOrderId: changeOrderId ?? '' },
     {
       skip:
-        skip || fanOutSource !== undefined || runsInvocation || baseSpaceId === undefined || changeOrderId === undefined,
+        skip || fanOutSource !== undefined || runsInvocation || originsSorted.length === 0 || changeOrderId === undefined,
     },
   );
 
@@ -603,10 +601,10 @@ export function useChangeOrderConsoleChanges(args: {
         spaceNameBySpaceId,
       });
     }
-    if (baseSpaceId === undefined || baseDiffs === undefined) {
+    if (originsSorted.length === 0 || baseDiffs === undefined) {
       return {
         units: EMPTY_UNITS,
-        dropped: baseDiffFailed ? baseUnitSlugById.size : 0,
+        dropped: baseDiffFailed ? originUnitCount : 0,
         createdResourceKeys: EMPTY_KEYS,
         groupsByUnitId: EMPTY_SOURCE_GROUPS,
       };
@@ -616,7 +614,7 @@ export function useChangeOrderConsoleChanges(args: {
     const createdResourceKeys = new Set<string>();
     let droppedFromSource = 0;
     for (const [unitId, ctx] of currentDataByUnitId) {
-      if (ctx.spaceId !== baseSpaceId) continue;
+      if (!originsSorted.includes(ctx.spaceId)) continue;
       const unitDiff = diffByUnitId.get(unitId);
       const fromRevisionNum = unitDiff?.FromRevisionNum ?? 0;
       const toRevisionNum = unitDiff?.ToRevisionNum ?? 0;
@@ -647,9 +645,9 @@ export function useChangeOrderConsoleChanges(args: {
       if (fromRevisionNum === 0 && toRevisionNum > 0) {
         for (const key of resourceIdentityJoinKeysOf(ctx.data)) createdResourceKeys.add(key);
       }
-      // The base before the change, where the baseline has it, for the spellings a
+      // The Unit before the change, where the baseline has it, for the spellings a
       // change that alters identity (a rename, a namespace rewrite) leaves behind.
-      const before = baseline.status === 'resolved' ? baseline.dataBySlug.get(ctx.slug) : undefined;
+      const before = baseline.status === 'resolved' ? baseline.dataByUnitId.get(unitId) : undefined;
       sourceGroups.push({
         unitId,
         resourceName: ctx.slug,
@@ -692,13 +690,13 @@ export function useChangeOrderConsoleChanges(args: {
     invocationGroupsByStageId,
     invocationStage,
     unitSpaceIdIndex,
-    baseSpaceId,
+    originsSorted,
     baseDiffs,
     baseDiffFailed,
-    baseUnitSlugById,
+    originUnitCount,
     fanOutDiffs,
     baseline.status,
-    baseline.dataBySlug,
+    baseline.dataByUnitId,
     currentDataByUnitId,
     spaceNameBySpaceId,
   ]);

@@ -249,9 +249,9 @@ test.describe('reviewed gates and targets', () => {
     ['sp-dev', 'dev-1'],
     ['sp-prod', 'prod-1'],
   ]);
-  const gates = reviewedGates(workflow, sequence, { spaceSlugById, ownSpaceReached: true, baseSpaceId: 'sp-base', baseSpaceSlug: 'base' });
+  const gates = reviewedGates(workflow, sequence, { spaceSlugById, originsReached: true, originSpaceIds: ['sp-base'] });
 
-  test('entry (first stage over the own Space), entry, release and Final, in that order', () => {
+  test('entry (first stage over the Origins), entry, release and Final, in that order', () => {
     expect(gates.map((g) => [g.gate.key, g.requirementNames, g.gateSpaces.map((s) => s.spaceSlug), g.gateStageName])).toEqual([
       ['entry:dev', ['first-look'], ['base'], 'base'],
       ['entry:prod', ['sec'], ['dev-1'], 'dev'],
@@ -259,12 +259,19 @@ test.describe('reviewed gates and targets', () => {
       ['final:prod', ['sign-off'], ['prod-1'], 'prod'],
     ]);
   });
-  test('the first stage has no reviewed entry gate when the own Space does not hold the change', () => {
-    const fanOut = reviewedGates(workflow, sequence, { spaceSlugById, ownSpaceReached: false, baseSpaceId: 'sp-base' });
+  test('the first stage has no reviewed entry gate when the Origins do not count as holding the change', () => {
+    const fanOut = reviewedGates(workflow, sequence, { spaceSlugById, originsReached: false, originSpaceIds: ['sp-base'] });
     expect(fanOut.map((g) => g.gate.key)).toEqual(['entry:prod', 'release:prod', 'final:prod']);
-    expect(reviewedGates(undefined, sequence, { spaceSlugById, ownSpaceReached: true })).toEqual([]);
+    expect(reviewedGates(undefined, sequence, { spaceSlugById, originsReached: true, originSpaceIds: [] })).toEqual([]);
   });
-  test('attest targets: WhereSpace on the own Space; the previous stage; the stage itself for release and Final', () => {
+  test('the first stage’s entry gate reads every Origin', () => {
+    const multi = reviewedGates(workflow, sequence, { spaceSlugById, originsReached: true, originSpaceIds: ['sp-base', 'sp-dev'] });
+    const entry = multi.find((g) => g.gate.key === 'entry:dev');
+    expect(entry?.gateSpaces.map((s) => s.spaceSlug)).toEqual(['base', 'dev-1']);
+    expect(entry?.gateStageName).toBe('base, dev-1');
+    expect(entry?.target).toEqual({ whereSpaceIds: ['sp-base', 'sp-dev'] });
+  });
+  test('attest targets: WhereSpace on the Origins; the previous stage; the stage itself for release and Final', () => {
     expect(gates.map((g) => reviewAttestTarget('co', g))).toEqual([
       { ChangeOrderID: 'co', WhereSpace: "SpaceID = 'sp-base'" },
       { ChangeOrderID: 'co', TargetStage: 'dev' },
@@ -305,7 +312,7 @@ test.describe('reviewed gates and targets', () => {
       attestationPrerequisites: workflow.AttestationPrerequisites,
     };
     expect(buildGatesForStage(context)).toEqual([]);
-    const gated = buildGatesForStage({ ...context, ownSpaceReached: true });
+    const gated = buildGatesForStage({ ...context, originsReached: true });
     expect(gated.map((g) => [g.id, g.prerequisite, g.evaluated])).toEqual([['attestation-prerequisite:first-look', 'first-look', false]]);
   });
 });

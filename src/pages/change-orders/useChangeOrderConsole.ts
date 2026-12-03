@@ -213,6 +213,7 @@ export function useChangeOrderConsole(includeHidden?: string, where?: string): C
         // gate reads. Derived only for a read of the whole row, as this one is.
         releases: order.Releases,
         updateType: order.UpdateType,
+        originSpaceIds: order.OriginSpaceIDs,
         // What the two above are measured against, and the third term of
         // stage membership — see `buildChangeOrderSequence`.
         inScopeSpaceIds: order.InScopeSpaceIDs,

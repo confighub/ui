@@ -78,8 +78,8 @@ const gateRef = (kind: ReviewGateKind, stageId: string): ReviewGateRef => ({
 /**
  * Every reviewed gate, in time order per stage (entry, then release), Final last.
  *
- * The first stage's entry gate reads the ChangeOrder's own Space, and only when
- * the change is there from the start (`ownSpaceReached`); the server evaluates
+ * The first stage's entry gate reads the ChangeOrder's Origins, and only when
+ * the change is there from the start (`originsReached`); the server evaluates
  * it only then (`evaluateStageGates`).
  */
 export function reviewedGates(
@@ -87,9 +87,9 @@ export function reviewedGates(
   sequence: ChangeOrderSequence,
   context: {
     spaceSlugById: ReadonlyMap<string, string>;
-    ownSpaceReached: boolean;
-    baseSpaceId?: string;
-    baseSpaceSlug?: string;
+    originsReached: boolean;
+    /** The ChangeOrder's Origins (`changeOrderOrigins`). */
+    originSpaceIds: readonly string[];
   },
 ): ReviewedGate[] {
   if (workflow === undefined) return [];
@@ -116,13 +116,14 @@ export function reviewedGates(
           requestStage: previous.id,
           waitStageName: previous.id,
         });
-      } else if (context.ownSpaceReached && context.baseSpaceId !== undefined) {
+      } else if (context.originsReached && context.originSpaceIds.length > 0) {
+        const origins = spacesOf(context.originSpaceIds);
         gates.push({
           gate: gateRef('entry', stage.id),
           requirementNames: entryNames,
-          gateSpaces: spacesOf([context.baseSpaceId]),
-          gateStageName: context.baseSpaceSlug ?? context.spaceSlugById.get(context.baseSpaceId) ?? context.baseSpaceId,
-          target: { whereSpaceIds: [context.baseSpaceId] },
+          gateSpaces: origins,
+          gateStageName: origins.map((space) => space.spaceSlug).join(', '),
+          target: { whereSpaceIds: [...context.originSpaceIds] },
           requestStage: '',
         });
       }

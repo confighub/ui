@@ -61,6 +61,7 @@ function input(state: StageCardState, over: Partial<StageLogInput> = {}): StageL
     state,
     stage: { id: 'prod', name: 'Public' },
     previousStage: { stageId: 'staging', name: 'Test' },
+    sourceSpaces: [],
     arrival: { at: T('13:58'), person: { name: 'Charles Ewing', isYou: true } },
     spaceCount: 7,
     targetCount: 7,
@@ -927,12 +928,12 @@ test('the release count takes only the stage\'s Spaces with a release Target, fr
   const targetOf = (id: string) => (id === 'no-target' ? undefined : `target-${id}`);
   const stageSpaces = ['a', 'b', 'c', 'no-target', 'base'];
   const progress = (released: string[]) => ({ availability: 'available', releasedSpaceIds: new Set(released) });
-  // A Space of another stage, the Space with no Target, and the passed-over base Space are not counted.
-  expect(releaseRanCount(stageSpaces, 'base', targetOf, progress(['a', 'b', 'other-stage', 'no-target', 'base']))).toBe(2);
-  expect(releaseRanCount(stageSpaces, 'base', targetOf, progress(['a', 'b', 'c']))).toBe(3);
-  expect(releaseRanCount(stageSpaces, 'base', targetOf, progress([]))).toBe(0);
+  // A Space of another stage, the Space with no Target, and a passed-over Origin are not counted.
+  expect(releaseRanCount(stageSpaces, ['base'], targetOf, progress(['a', 'b', 'other-stage', 'no-target', 'base']))).toBe(2);
+  expect(releaseRanCount(stageSpaces, ['base'], targetOf, progress(['a', 'b', 'c']))).toBe(3);
+  expect(releaseRanCount(stageSpaces, ['base'], targetOf, progress([]))).toBe(0);
   expect(
-    releaseRanCount(stageSpaces, 'base', targetOf, { availability: 'unavailable', releasedSpaceIds: new Set(['a']) }),
+    releaseRanCount(stageSpaces, ['base'], targetOf, { availability: 'unavailable', releasedSpaceIds: new Set(['a']) }),
   ).toBeUndefined();
   // Without progress, the line keeps the Target count.
   const view = deriveStageLog(

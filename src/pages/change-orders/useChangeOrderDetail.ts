@@ -95,9 +95,11 @@ import type { ConsoleRow, ConsoleSpace } from '../x/apps/change-order/changeOrde
 import type { ChangeOrderGateSpaceInput } from '../x/apps/change-order/changeOrderGates';
 import {
   buildChangeOrderSequence,
-  changeOrderOwnSpaceReached,
+  changeOrderOrigins,
+  changeOrderOriginsReached,
+  isFanOutUpdateType,
   previousStageOf,
-  promotionSkippedSpaceId,
+  promotionSkippedSpaceIds,
 } from '../x/apps/change-order/changeOrderStages';
 import { changeOrderWorkflow, stageWhereSpace } from '../x/apps/change-order/changeOrderWorkflow';
 import { CHANGE_ORDER_POLL_INTERVAL_MS } from '../x/apps/change-order/useChangeOrderData';
@@ -153,13 +155,19 @@ export interface ChangeOrderDetail {
   slug: string;
   changeOrderId?: string;
   displayName?: string;
-  baseSpaceId?: string;
+  /** `ChangeOrder.SpaceID`: the Space it resides in, which is part of its address and nothing more. */
+  spaceId?: string;
+  /** `ChangeOrder.SpaceSlug`: the Space it resides in, by name. */
+  spaceSlug?: string;
   /**
-   * The Space a promotion of this ChangeOrder passes over: the base when it holds
-   * the change from the start, otherwise `undefined` — see
-   * `promotionSkippedSpaceId`.
+   * The ChangeOrder's Origins (`changeOrderOrigins`): the Spaces its change comes from.
+   * Empty for an Invoke ChangeOrder, which has none.
    */
-  skippedSpaceId?: string;
+  originSpaceIds: string[];
+  /** The Origins with their names, by name; `slug` is absent while the Spaces are read. */
+  originSpaces: { spaceId: string; slug?: string }[];
+  /** The Spaces a promotion of this ChangeOrder passes over: its Origins — see `promotionSkippedSpaceIds`. */
+  skippedSpaceIds: string[];
   /** `ChangeOrder.UpdateType`: how the change reaches each Space. */
   updateType?: string;
   /** `ChangeOrder.Description`, as its author wrote it. */
@@ -167,8 +175,8 @@ export interface ChangeOrderDetail {
   /** `ChangeOrder.InScopeSpaceIDs`, exactly as it arrived. */
   inScopeSpaceIds?: string[];
   /**
-   * Where a fan-out ChangeOrder's change was made (`useFanOutSource`). Absent for one whose
-   * own Space holds the change from the start, where that Space is the source.
+   * The Units of a fan-out ChangeOrder's Origins that its Links read (`useFanOutSource`).
+   * Absent for every other type.
    */
   fanOutSource?: FanOutSource;
   /** What an Invoke ChangeOrder runs (`useInvocationSource`). Absent for every other type. */
@@ -178,7 +186,6 @@ export interface ChangeOrderDetail {
    * Version an update sends. Absent for every other type, and until it is read.
    */
   invocation?: InvocationRead;
-  baseSpaceSlug?: string;
   createdAt?: string;
   /** `ChangeOrder.UserID`: who created the ChangeOrder. Absent for ChangeOrders created before it was recorded. */
   creatorUserId?: string;
@@ -207,8 +214,8 @@ export interface ChangeOrderDetail {
   adoptedEndTagId?: string;
   /** `ChangeOrder.Stage`, verbatim (`Completed` once Final holds). */
   orderStage?: string;
-  /** The ChangeOrder's own Space holds the change from the start (`changeOrderOwnSpaceReached`). */
-  ownSpaceReached: boolean;
+  /** The Origins count as having the change from the start (`changeOrderOriginsReached`). */
+  originsReached: boolean;
   /**
    * The workflow is complete: `ChangeOrder.Stage` is `Completed`, or the server refuses a
    * promote dry run because every last-stage Space satisfies Final (it can say so first).
@@ -262,7 +269,10 @@ export interface ChangeOrderDetail {
    * or that the workflow declares no last stage.
    */
   finalGates: ChangeOrderGate[];
-  /** Spaces in this ChangeOrder's scope, or `null` when scope cannot be known. */
+  /**
+   * The Spaces in this ChangeOrder's scope and its Origins, or `null` when scope cannot be
+   * known. The Origins are kept so their names, labels and Releases can be looked up here.
+   */
   scopedSpaces: ChangeOrderSpace[] | null;
   /**
    * A Space's release Target, from every listed Space: the same answer the rail's
@@ -339,12 +349,11 @@ const EMPTY_REVIEW_REQUESTS: ChangeOrderReviewRequestRead[] = [];
  * stage, so unrelated ChangeOrders gate against each other. Saying "scope unknown"
  * is the honest answer; inventing a cross-contaminated sequence is not.
  *
- * The base Space is always kept when scope IS known: a ChangeOrder's Space Filter
- * can legitimately exclude the Space the ChangeOrder itself resides in, and the
- * sequence builder needs the base to construct the source row.
+ * The Origins are always kept when scope IS known: a ChangeOrder's scope need not
+ * name them, and the source row and the diff tree read them from here.
  */
 function scopedSpacesFor(
-  baseSpaceId: string | undefined,
+  originSpaceIds: readonly string[],
   inScopeSpaceIds: string[] | undefined,
   spaces: ChangeOrderSpace[],
 ): ChangeOrderSpace[] | null {
@@ -352,8 +361,9 @@ function scopedSpacesFor(
   const inScope = new Set(inScopeSpaceIds);
 
   return spaces.filter((space) => {
+    // An Origin is kept whatever its labels: the source row and the diff tree read it here.
+    if (originSpaceIds.includes(space.spaceId)) return true;
     if (space.labels?.Stage === STAGE_NONE) return false;
-    if (space.spaceId === baseSpaceId) return true;
     return inScope.has(space.spaceId);
   });
 }
@@ -500,17 +510,22 @@ export function useChangeOrderDetail(segments: ChangeOrderRouteSegments): Change
    */
   const entry = one.currentData ?? listEntry;
   const order = entry?.ChangeOrder;
-  const baseSpaceId = order?.SpaceID;
+  const spaceId = order?.SpaceID;
 
-  // Three kinds of source: the base, for a ChangeOrder made there; the Units a fan-out
-  // ChangeOrder's Links take from; and, for an Invoke ChangeOrder, the Invocation it runs,
-  // since it has made no change anywhere yet.
-  const ownSpaceReached = changeOrderOwnSpaceReached(order?.UpdateType);
+  // Where the change comes from: the Origins, whose Units hold it -- for a fan-out ChangeOrder,
+  // the Units its Links read -- or, for an Invoke ChangeOrder, the Invocation it runs, since it
+  // has made no change anywhere yet.
+  const originSpaceIds = useMemo(
+    () => changeOrderOrigins({ spaceId, originSpaceIds: order?.OriginSpaceIDs, updateType: order?.UpdateType }),
+    [spaceId, order?.OriginSpaceIDs, order?.UpdateType],
+  );
+  const originsReached = changeOrderOriginsReached(order?.UpdateType);
   const invokes = order?.UpdateType === 'Invoke';
-  const fansOut = order !== undefined && !ownSpaceReached && !invokes;
+  const fansOut = order !== undefined && isFanOutUpdateType(order.UpdateType);
   const fanOutSource = useFanOutSource({
     startTagId: order?.StartTagID,
     endTagId: order?.EndTagID,
+    originSpaceIds,
     inScopeSpaceIds: order?.InScopeSpaceIDs,
     updateType: order?.UpdateType,
     skip: !fansOut,
@@ -524,12 +539,16 @@ export function useChangeOrderDetail(segments: ChangeOrderRouteSegments): Change
   });
   const invocation = useChangeOrderInvocation(order?.InvocationID, !invokes);
 
-  // The component this ChangeOrder is named by, read off the base Space's own
-  // Component — the same `orderComponent` the fleet console uses. Display only:
-  // stage membership is the stage's selector and the ChangeOrder's scope.
+  // The component this ChangeOrder is named by — the same `orderComponent` the fleet
+  // console uses. Display only: stage membership is the stage's selector and the
+  // ChangeOrder's scope.
   const component = useMemo(
-    () => orderComponent({ spaceId: baseSpaceId }, listedSpaceById as ReadonlyMap<string, ConsoleSpace>),
-    [baseSpaceId, listedSpaceById],
+    () =>
+      orderComponent(
+        { spaceId, originSpaceIds, updateType: order?.UpdateType, inScopeSpaceIds: order?.InScopeSpaceIDs },
+        listedSpaceById as ReadonlyMap<string, ConsoleSpace>,
+      ),
+    [spaceId, originSpaceIds, order?.UpdateType, order?.InScopeSpaceIDs, listedSpaceById],
   );
   const componentName = component?.Slug;
 
@@ -647,9 +666,9 @@ export function useChangeOrderDetail(segments: ChangeOrderRouteSegments): Change
   const serverGateStageNames = useMemo(() => {
     // A completed workflow is refused outright (400), so nothing is asked.
     if (workflow === undefined || workflowCompleted) return [];
-    // The first stage too, when the own Space holds the change: the server evaluates its
-    // prerequisites over that Space (`evaluateStageGates`).
-    return (workflow.Stages ?? []).filter((_, index) => index > 0 || ownSpaceReached)
+    // The first stage too, when the Origins hold the change: the server evaluates its
+    // prerequisites over them (`evaluateStageGates`).
+    return (workflow.Stages ?? []).filter((_, index) => index > 0 || originsReached)
       .filter(
         (stage) =>
           (stageSpaces[stage.Name]?.length ?? 0) > 0 &&
@@ -658,7 +677,7 @@ export function useChangeOrderDetail(segments: ChangeOrderRouteSegments): Change
           ),
       )
       .map((stage) => stage.Name);
-  }, [workflow, stageSpaces, workflowCompleted, ownSpaceReached]);
+  }, [workflow, stageSpaces, workflowCompleted, originsReached]);
   const rowsAskedAt = useMemo(createRowsAskedAt, []);
   const finalAskedAt = useSettledStart(finalProbe);
   useEffect(() => {
@@ -699,7 +718,10 @@ export function useChangeOrderDetail(segments: ChangeOrderRouteSegments): Change
         address,
         found: false,
         slug: '',
-        ownSpaceReached,
+        originSpaceIds: [],
+        originSpaces: [],
+        skippedSpaceIds: [],
+        originsReached,
         workflowCompleted,
         reviewRequests,
         abortedReason: '',
@@ -710,8 +732,8 @@ export function useChangeOrderDetail(segments: ChangeOrderRouteSegments): Change
         changeOrderReleases: EMPTY_RELEASES,
         sequence: EMPTY_SEQUENCE,
         progress: deriveProgress({
-          changeOrderSpaceId: undefined,
-          ownSpaceReached: true,
+          originSpaceIds: [],
+          originsReached: true,
           state: undefined,
           resolvedSpaceIds: undefined,
           releasedSpaceIds: undefined,
@@ -740,11 +762,11 @@ export function useChangeOrderDetail(segments: ChangeOrderRouteSegments): Change
       };
     }
 
-    const scopedSpaces = scopedSpacesFor(baseSpaceId, order.InScopeSpaceIDs, allSpaces);
+    const scopedSpaces = scopedSpacesFor(originSpaceIds, order.InScopeSpaceIDs, allSpaces);
 
     const progress = deriveProgress({
-      changeOrderSpaceId: baseSpaceId,
-      ownSpaceReached: changeOrderOwnSpaceReached(order.UpdateType),
+      originSpaceIds,
+      originsReached,
       state: order.State,
       resolvedSpaceIds: order.ResolvedSpaceIDs,
       releasedSpaceIds: order.ReleasedSpaceIDs,
@@ -760,14 +782,7 @@ export function useChangeOrderDetail(segments: ChangeOrderRouteSegments): Change
     // below, which are about DISPLAY scope, not about which Spaces a stage
     // selects.
     const sequence =
-      workflow === undefined || baseSpaceId === undefined
-        ? EMPTY_SEQUENCE
-        : buildChangeOrderSequence(
-            workflow,
-            stageSpaces,
-            ownSpaceReached ? [baseSpaceId] : fansOut ? fanOutSource.spaceIds : [],
-            invokes,
-          );
+      workflow === undefined ? EMPTY_SEQUENCE : buildChangeOrderSequence(workflow, stageSpaces, originSpaceIds, invokes);
 
     const promotionRecord = { promotions: order.Promotions, overrides: order.PromotionOverrides };
     const gatesByStageId: Record<string, ChangeOrderGate[]> = {};
@@ -783,7 +798,7 @@ export function useChangeOrderDetail(segments: ChangeOrderRouteSegments): Change
           changeOrderSlug: order.Slug ?? '',
           customPrerequisites: workflow?.CustomPrerequisites,
           attestationPrerequisites: workflow?.AttestationPrerequisites,
-          ownSpaceReached,
+          originsReached,
         }),
         serverGates[stage.id],
         stage,
@@ -809,7 +824,7 @@ export function useChangeOrderDetail(segments: ChangeOrderRouteSegments): Change
         changeOrderId: order.ChangeOrderID,
         slug: order.Slug,
         displayName: order.DisplayName,
-        spaceId: baseSpaceId,
+        spaceId,
         spaceSlug: order.SpaceSlug ?? entry?.Space?.Slug,
         createdAt: order.CreatedAt,
         resolvedSpaceIds: order.ResolvedSpaceIDs,
@@ -818,7 +833,7 @@ export function useChangeOrderDetail(segments: ChangeOrderRouteSegments): Change
         releasedRestoredSpaceIds: order.ReleasedRestoredSpaceIDs,
         releases: order.Releases,
         updateType: order.UpdateType,
-        sourceSpaceIds: fansOut ? fanOutSource.spaceIds : [],
+        originSpaceIds: order.OriginSpaceIDs,
         inScopeSpaceIds: order.InScopeSpaceIDs,
         annotations: order.Annotations,
         governing,
@@ -861,15 +876,19 @@ export function useChangeOrderDetail(segments: ChangeOrderRouteSegments): Change
       slug: order.Slug,
       changeOrderId: order.ChangeOrderID,
       displayName: order.DisplayName,
-      baseSpaceId,
-      skippedSpaceId: promotionSkippedSpaceId(baseSpaceId, order.UpdateType),
+      spaceId,
+      spaceSlug: order.SpaceSlug ?? entry?.Space?.Slug,
+      originSpaceIds,
+      originSpaces: originSpaceIds
+        .map((id) => ({ spaceId: id, slug: allSpaceById.get(id)?.slug }))
+        .sort((a, b) => (a.slug ?? '').localeCompare(b.slug ?? '')),
+      skippedSpaceIds: promotionSkippedSpaceIds({ spaceId, originSpaceIds: order.OriginSpaceIDs, updateType: order.UpdateType }),
       updateType: order.UpdateType ?? undefined,
       description: order.Description,
       inScopeSpaceIds: order.InScopeSpaceIDs,
       fanOutSource: fansOut ? fanOutSource : undefined,
       invocationSource,
       invocation,
-      baseSpaceSlug: order.SpaceSlug ?? entry?.Space?.Slug,
       createdAt: order.CreatedAt,
       creatorUserId: order.UserID,
       abortedReason: order.AbortedReason ?? '',
@@ -884,7 +903,7 @@ export function useChangeOrderDetail(segments: ChangeOrderRouteSegments): Change
       releaseTagId: order.ReleaseTagID,
       adoptedEndTagId: order.AdoptedEndTagID,
       orderStage: order.Stage,
-      ownSpaceReached,
+      originsReached,
       workflowCompleted,
       finalAnswer,
       reviewRequests,
@@ -929,8 +948,9 @@ export function useChangeOrderDetail(segments: ChangeOrderRouteSegments): Change
   }, [
     order,
     entry,
-    baseSpaceId,
-    ownSpaceReached,
+    spaceId,
+    originSpaceIds,
+    originsReached,
     workflowCompleted,
     finalAnswer,
     reviewRequests,

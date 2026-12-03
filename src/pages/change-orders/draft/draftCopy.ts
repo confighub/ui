@@ -345,7 +345,7 @@ export const draftCopy = {
     /** The facts row, the dry run's outcome under it, and What and How much. */
     facts: {
       component: 'Component',
-      baseSpace: 'Base Space',
+      originSpace: (count: number) => (count === 1 ? 'Origin Space' : 'Origin Spaces'),
       workflow: 'Workflow',
       opened: 'Opened',
       lastActivity: 'Last activity',

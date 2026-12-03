@@ -16,7 +16,7 @@ import type { ExtendedSpaceRead } from '@confighub/rtk-query';
 import type { ChangeOrderSequence, ChangeOrderSequenceProblem, ChangeOrderStage } from './changeOrderTypes';
 
 /**
- * Identity of the synthetic row for the Space the ChangeOrder resides in.
+ * Identity of the synthetic row for where the change comes from: the ChangeOrder's Origins.
  *
  * ⚠️ AN IDENTITY, NEVER A TEST. `ChangeWorkflowStageNameRegexp` is
  * `LabelValueRegexp`, whose permissive character class includes `_`, so the
@@ -36,25 +36,22 @@ export const SOURCE_STAGE_ID = '__change_order_source__';
 /**
  * Build the ChangeOrder sequence.
  *
- * `sourceSpaceIds` are where the change was made, which always get their own
- * synthetic row at the front of the sequence, since a ChangeWorkflow's stages
- * describe promotion targets, not the entry point. For a ChangeOrder whose own
- * Space holds the change from the start (`changeOrderOwnSpaceReached`) that is
- * its own Space, the base. For a fan-out ChangeOrder it is the Spaces of the
- * Units its Links take from, outside its scope (`useFanOutSource`), and the base
- * is an ordinary target in whichever stage selects it.
+ * `sourceSpaceIds` are where the change comes from, the ChangeOrder's Origins
+ * (`changeOrderOrigins`), which always get their own synthetic row at the front
+ * of the sequence, since a ChangeWorkflow's stages describe promotion targets,
+ * not the entry point. An Invoke ChangeOrder has none: its row stands for the
+ * Invocation it runs.
  *
- * ⚠️ THE SOURCE ROW IS A SECOND VIEW OF THE BASE, NEVER A CLAIM ON IT. It is
- * drawn so the reader can see where the change came from; it does not take the
- * base Space out of the workflow. The server's promotion resolves a stage's
+ * ⚠️ THE SOURCE ROW IS A SECOND VIEW OF THE ORIGINS, NEVER A CLAIM ON THEM. It
+ * is drawn so the reader can see where the change comes from; it does not take
+ * an Origin out of the workflow. The server's promotion resolves a stage's
  * selector and filters by scope and nothing else, so a stage whose selector
- * covers the base Space
- * covers it — and that Space is then one of the Variants every entry gate to
- * the next stage quantifies over. Withholding it here made the UI decide
- * different questions from `cub` in both directions at once: a stage selecting
- * only the base looked empty, which refused a promotion `cub` performs, and a
- * base sharing its stage with a released peer vanished from the gate, which
- * offered a promotion `cub` refuses.
+ * covers an Origin in scope covers it — and that Space is then one of the
+ * Variants every entry gate to the next stage quantifies over. Withholding it
+ * here made the UI decide different questions from `cub` in both directions at
+ * once: a stage selecting only an Origin looked empty, which refused a promotion
+ * `cub` performs, and an Origin sharing its stage with a released peer vanished
+ * from the gate, which offered a promotion `cub` refuses.
  *
  * `stageSpaces` is each stage's membership as `changeOrderStageMembers` gives
  * it: the stage's selector narrowed to the ChangeOrder's `InScopeSpaceIDs`,
@@ -123,57 +120,98 @@ export function buildChangeOrderSequence(
 }
 
 /**
- * The UpdateTypes whose change is made in Spaces outside the ChangeOrder: each
- * in-scope Unit takes it over Links of that type into Units elsewhere, such as
- * the registry-facts Units a TransformPaths image update reads from.
+ * The UpdateTypes that carry a change to Units of the Origins into the Spaces in
+ * scope over Links of that type, such as the registry-facts Units a
+ * TransformPaths image update reads from.
  */
 const FAN_OUT_UPDATE_TYPES: ReadonlySet<string> = new Set(['TransformPaths', 'Upsert', 'Insert']);
 
+/** Whether a ChangeOrder of this UpdateType fans a change out over Links (`FAN_OUT_UPDATE_TYPES`). */
+export function isFanOutUpdateType(updateType: string | null | undefined): boolean {
+  return updateType !== undefined && updateType !== null && FAN_OUT_UPDATE_TYPES.has(updateType);
+}
+
 /**
- * Whether the Space a ChangeOrder resides in holds the change before anything
- * has been promoted into it — the server's `ChangeOrderOwnSpaceReached`.
+ * Whether a ChangeOrder's Origins count as having taken and released the change
+ * without anything having propagated into them — the server's
+ * `ChangeOrderOriginsReached`.
  *
- * It does for UpgradeUnit and MergeUnits: the ChangeOrder was made in the Space
- * holding the change, which is the base its variants upgrade from. It does not
- * for Invoke, where nothing has changed anywhere until an invocation runs, nor
- * for a fan-out ChangeOrder, whose own Space takes the change over its Links
- * like any other Space in scope.
+ * They do for UpgradeUnit and MergeUnits: the Origins hold the Revisions being
+ * promoted, so the server counts them in `ResolvedSpaceIDs`. An Invoke
+ * ChangeOrder has no Origins, and nothing has changed anywhere until an
+ * invocation runs. A fan-out ChangeOrder's Origins hold the Units its Links
+ * read, which it does not count: what it tracks is the Spaces taking the change.
  *
  * An absent UpdateType is the server's default, UpgradeUnit.
  */
-export function changeOrderOwnSpaceReached(updateType: string | null | undefined): boolean {
+export function changeOrderOriginsReached(updateType: string | null | undefined): boolean {
   if (updateType === undefined || updateType === null || updateType === '') return true;
   return updateType !== 'Invoke' && !FAN_OUT_UPDATE_TYPES.has(updateType);
 }
 
+/** What `changeOrderOrigins` reads off a ChangeOrder. */
+export interface ChangeOrderOriginsInput {
+  /** `ChangeOrder.SpaceID`: the Space it resides in. */
+  spaceId?: string;
+  /** `ChangeOrder.OriginSpaceIDs`, exactly as it arrived. */
+  originSpaceIds?: readonly string[];
+  updateType?: string | null;
+}
+
 /**
- * The Space a promotion of this ChangeOrder passes over, or `undefined` when it
- * passes over none: the ChangeOrder's own Space, when that Space already holds
- * the change.
+ * The ChangeOrder's Origins: the Spaces its change comes from — the server's
+ * `ChangeOrderOrigins`. They are `OriginSpaceIDs`, which the server works out
+ * at creation from where the change goes, not from where the ChangeOrder
+ * resides. A ChangeOrder that follows Links and was read without them has the
+ * Space it resides in as its Origin, as every one did before they were
+ * recorded. An Invoke ChangeOrder has none.
  */
-export function promotionSkippedSpaceId(
-  changeOrderSpaceId: string | undefined,
-  updateType: string | null | undefined,
-): string | undefined {
-  return changeOrderOwnSpaceReached(updateType) ? changeOrderSpaceId : undefined;
+export function changeOrderOrigins(order: ChangeOrderOriginsInput): string[] {
+  const recorded = order.originSpaceIds ?? [];
+  if (recorded.length > 0 || order.updateType === 'Invoke' || isFanOutUpdateType(order.updateType)) {
+    return [...recorded];
+  }
+  return order.spaceId === undefined ? [] : [order.spaceId];
+}
+
+/**
+ * `PromoteSpaceResult.Reason` for a Space the promotion passes over because the change comes
+ * from it: one of the ChangeOrder's Origins. The one skip that means nothing is wrong.
+ */
+export const PROMOTE_REASON_ORIGIN = 'Origin';
+
+/**
+ * Whether a promote result passed a Space over because the change comes from it. A failure
+ * stored on a ChangeOrder keeps the reason it was recorded with, and those recorded before the
+ * reason was named `Origin` say `ChangeOrderSpace`.
+ */
+export function isOriginSkip(space: { Action?: string; Reason?: string }): boolean {
+  return space.Action === 'Skipped' && (space.Reason === PROMOTE_REASON_ORIGIN || space.Reason === 'ChangeOrderSpace');
+}
+
+/**
+ * The Spaces a promotion of this ChangeOrder passes over: its Origins. The
+ * server skips each one (Reason `Origin`), since promoting it would ask a Space
+ * to take what it originated.
+ */
+export function promotionSkippedSpaceIds(order: ChangeOrderOriginsInput): string[] {
+  return changeOrderOrigins(order);
 }
 
 /**
  * The Spaces of a stage a promotion actually WRITES INTO — its membership minus
- * the Space the promotion passes over (`promotionSkippedSpaceId`).
+ * the Spaces the promotion passes over (`promotionSkippedSpaceIds`).
  *
  * ⚠️ MEMBERSHIP AND THE WRITE SET ARE DIFFERENT QUESTIONS. `buildChangeOrderSequence`
- * does not withhold the base from a stage whose selector covers it, because
+ * does not withhold an Origin from a stage whose selector covers it, because
  * every entry gate to the next stage quantifies over that membership. The
- * server's promotion then skips the base when it already has the change: it is
- * where the change was made, so promoting it would ask a Space to take what it
- * originated, and releasing it would publish a Release the promotion never
- * asked for.
+ * server's promotion then skips the Origin: the change comes from there, so
+ * promoting it would ask a Space to take what it originated, and releasing it
+ * would publish a Release the promotion never asked for.
  *
- * When the ChangeOrder's own Space does NOT already have the change — Invoke,
- * and the fan-out UpdateTypes — the server promotes into it like any other
- * Space, and leaving it out here would leave it behind: the UI names the Spaces
- * it promotes explicitly, so a Space this drops is a Space never sent.
+ * Every other Space in a stage is promoted, including the Space the ChangeOrder
+ * resides in when it is not an Origin: the UI names the Spaces it promotes
+ * explicitly, so a Space this drops is a Space never sent.
  *
  * The count a confirmation dialog states must come from HERE and not from the
  * stage's membership, or the dialog names a number of variants the promote will
@@ -181,9 +219,9 @@ export function promotionSkippedSpaceId(
  */
 export function promotionTargets(
   spaceIds: readonly string[],
-  skippedSpaceId: string | undefined,
+  skippedSpaceIds: readonly string[],
 ): string[] {
-  return spaceIds.filter((spaceId) => spaceId !== skippedSpaceId);
+  return spaceIds.filter((spaceId) => !skippedSpaceIds.includes(spaceId));
 }
 
 /**
@@ -208,7 +246,7 @@ export function promotableStages(sequence: ChangeOrderSequence): ChangeOrderStag
  * BY POSITION, NOT BY NAME. `stages.find((s) => s.id === stage.previousStageId)`
  * reads the same in the ordinary case and resolves to the wrong row whenever a
  * real stage is called `__change_order_source__`: `find` returns the synthetic source
- * row sitting at position 0, so the gates judge the base Space instead of the
+ * row sitting at position 0, so the gates judge the Origins instead of the
  * stage the change actually has to come through. `index` is the position
  * `buildChangeOrderSequence` assigned, so this cannot be steered by a stage name.
  */

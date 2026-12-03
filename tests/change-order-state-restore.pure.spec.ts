@@ -32,8 +32,8 @@ interface ProgressFields {
 
 function progressOf(fields: ProgressFields): ChangeOrderProgress {
   return deriveProgress({
-    changeOrderSpaceId: BASE,
-    ownSpaceReached: true,
+    originSpaceIds: [BASE],
+    originsReached: true,
     state: undefined,
     // The base is always a member of a genuine answer, so every fixture carries it.
     resolvedSpaceIds: [BASE, ...(fields.resolved ?? [])],
@@ -202,8 +202,8 @@ test('a re-promoted Space leaves the restored verdict behind', () => {
 test('absent restore fields leave every other verdict untouched', () => {
   const stage = stageOf(['prod-1']);
   const progress = deriveProgress({
-    changeOrderSpaceId: BASE,
-    ownSpaceReached: true,
+    originSpaceIds: [BASE],
+    originsReached: true,
     state: undefined,
     resolvedSpaceIds: [BASE, 'prod-1'],
     releasedSpaceIds: ['prod-1'],

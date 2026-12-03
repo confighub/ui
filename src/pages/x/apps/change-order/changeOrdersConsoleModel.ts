@@ -62,9 +62,10 @@ import type {
 } from './changeOrderReportedHealth';
 import {
   buildChangeOrderSequence,
-  changeOrderOwnSpaceReached,
+  changeOrderOrigins,
+  changeOrderOriginsReached,
   previousStageOf,
-  promotionSkippedSpaceId,
+  promotionSkippedSpaceIds,
   promotionTargets,
   stageHasReleasePrerequisites,
 } from './changeOrderStages';
@@ -241,17 +242,12 @@ export interface ConsoleChangeOrder {
   /** ChangeOrder.Releases: the published Release that released the change in each Space. */
   releases?: ChangeOrderRelease[];
   /**
-   * `ChangeOrder.UpdateType`, which decides whether the ChangeOrder's own Space
-   * holds the change from the start (`changeOrderOwnSpaceReached`).
+   * `ChangeOrder.UpdateType`, which decides whether the Origins count as having the
+   * change from the start (`changeOrderOriginsReached`).
    */
   updateType?: string | null;
-  /**
-   * Where a fan-out ChangeOrder's change was made: the Spaces of the source Units its
-   * Links take from (`useFanOutSource`). Read only where its own Space does not hold the
-   * change from the start; absent where nobody looked them up, which leaves the source
-   * row with no Spaces rather than putting the base there.
-   */
-  sourceSpaceIds?: string[];
+  /** `ChangeOrder.OriginSpaceIDs`, exactly as it arrived: read through `changeOrderOrigins`. */
+  originSpaceIds?: string[];
   /**
    * Where this ChangeOrder is headed, which is the third term of stage
    * membership — see `buildChangeOrderSequence`. Not part of progress: it is what
@@ -360,7 +356,7 @@ export interface ConsoleStage {
    * a gate check; this asks it of the stage being promoted into.
    *
    * Measured over `promotionTargets`, not over stage membership: where the
-   * promote skips the ChangeOrder's own Space, a base Space with a Target would
+   * promote skips the ChangeOrder's Origins, an Origin with a Target would
    * otherwise promise a release into somewhere nothing is written.
    */
   hasReleaseTargets: boolean;
@@ -381,19 +377,18 @@ export interface ConsoleRow {
    */
   changeWorkflowId?: string;
   spaceId?: string;
-  /**
-   * The Space a promotion of this ChangeOrder passes over, or `undefined` when it
-   * passes over none — see `promotionSkippedSpaceId`.
-   */
-  skippedSpaceId?: string;
+  /** Where the change comes from (`changeOrderOrigins`); empty for an Invoke ChangeOrder. */
+  originSpaceIds: string[];
+  /** The Spaces a promotion of this ChangeOrder passes over — see `promotionSkippedSpaceIds`. */
+  skippedSpaceIds: string[];
   spaceSlug?: string;
   createdAt?: string;
   /** `ChangeOrder.UpdateType`, with an absent one read as the server's default. */
   updateType: string;
   /**
-   * The base Space's `Component` label, i.e. the app this ChangeOrder belongs to
-   * in the per-component view. `undefined` when the base Space carries no
-   * such label — a fleet-wide ChangeOrder is not required to have one, and there
+   * The Component this ChangeOrder belongs to (`orderComponent`), i.e. the app in
+   * the per-component view. `undefined` when its Spaces name no single
+   * Component — a fleet-wide ChangeOrder is not required to have one, and there
    * is then no per-component page to link to.
    */
   appName?: string;
@@ -541,14 +536,14 @@ export interface ConsolePromotion {
 }
 
 export function promotionFor(
-  row: Pick<ConsoleRow, 'stages' | 'nextStageId' | 'skippedSpaceId'>,
+  row: Pick<ConsoleRow, 'stages' | 'nextStageId' | 'skippedSpaceIds'>,
 ): ConsolePromotion | null {
   if (row.nextStageId === null) return null;
   const stage = row.stages.find((candidate) => candidate.stageId === row.nextStageId);
   if (stage === undefined) return null;
   return {
     stageId: stage.stageId,
-    spaceIds: promotionTargets(stage.spaceIds, row.skippedSpaceId),
+    spaceIds: promotionTargets(stage.spaceIds, row.skippedSpaceIds),
     gates: stage.gates,
     // A stage with release prerequisites is released as a separate step, once its release gates hold: only Promote here.
     canRelease: stage.hasReleaseTargets && !stage.hasReleasePrerequisites,
@@ -623,22 +618,37 @@ export function canAbortChangeOrder(
 }
 
 /**
- * The component this ChangeOrder belongs to: the `Component` label of the Space the
- * ChangeOrder lives in — its base. `undefined` when that Space carries no such
- * label or is not in the index, which a fleet-wide ChangeOrder is not required to
- * have.
+ * The component this ChangeOrder belongs to: the one Component the Spaces it is headed
+ * for name, else the one its Origins name (`changeOrderOrigins`), else the Space it
+ * resides in. The Spaces in scope come first because they are what is rolled out: a
+ * fan-out ChangeOrder's Origins may be a registry's facts, of another Component or of
+ * none. `undefined` when the first Spaces that name any Component name more than one,
+ * or when none does, which a fleet-wide ChangeOrder is not required to have.
  *
  * Display only: the row's `appName` and its deep link. It plays no part in
  * which Spaces a stage selects — that is the stage's selector and the
- * ChangeOrder's `InScopeSpaceIDs` — so a ChangeOrder whose base has no Component
- * still has stages.
+ * ChangeOrder's `InScopeSpaceIDs` — so a ChangeOrder with no Component still
+ * has stages.
  */
 export function orderComponent(
-  order: Pick<ConsoleChangeOrder, 'spaceId'>,
+  order: Pick<ConsoleChangeOrder, 'spaceId' | 'originSpaceIds' | 'updateType' | 'inScopeSpaceIds'>,
   bySpaceId: ReadonlyMap<string, ConsoleSpace>,
 ): ComponentRead | undefined {
-  if (order.spaceId === undefined) return undefined;
-  return bySpaceId.get(order.spaceId)?.component;
+  const candidates = [
+    order.inScopeSpaceIds ?? [],
+    changeOrderOrigins(order),
+    order.spaceId === undefined ? [] : [order.spaceId],
+  ];
+  for (const spaceIds of candidates) {
+    const components = new Map<string, ComponentRead>();
+    for (const spaceId of spaceIds) {
+      const component = bySpaceId.get(spaceId)?.component;
+      if (component !== undefined) components.set(component.ComponentID ?? component.Slug ?? '', component);
+    }
+    if (components.size === 1) return [...components.values()][0];
+    if (components.size > 1) return undefined;
+  }
+  return undefined;
 }
 
 /**
@@ -700,16 +710,16 @@ function relevantStageIndices(
  * stage; which of its Spaces have taken it is settled per Space, by
  * `reportedHealthOf`, not by admitting or excluding the whole stage.
  *
- * ⚠️ THE SOURCE ROW IS NOT ONE OF THEM. The base holds the change, but `cub`
- * never evaluates it for any stage — `validateStageEntryGates` quantifies over
- * a previous STAGE, and the base is not one. Admitting it let the base Space's
- * own live status withdraw Promote at every stage of every ChangeOrder: a degraded
- * base with dev promoted and prod ready read `degraded`, offering Resolve
+ * ⚠️ THE SOURCE ROW IS NOT ONE OF THEM. The Origins hold the change, but `cub`
+ * never evaluates them for any later stage — `validateStageEntryGates` quantifies
+ * over a previous STAGE, and the source row is not one. Admitting it let an
+ * Origin's own live status withdraw Promote at every stage of every ChangeOrder: a
+ * degraded base with dev promoted and prod ready read `degraded`, offering Resolve
  * instead of the promotion the CLI would have allowed. A gate that refuses
  * correct actions daily is a gate operators learn to disbelieve without reading.
- * The base's own segment still draws what the base reports — that is the
- * display channel doing its job — but the ROW's verdict is about promotion, and
- * promotion never asks the base.
+ * The source row still draws what the Origins report — that is the display
+ * channel doing its job — but the ROW's verdict is about promotion, and
+ * promotion never asks an Origin.
  */
 function reachedStageIndices(stages: readonly ChangeOrderStageState[]): number[] {
   const indices: number[] = [];
@@ -820,7 +830,7 @@ function reportedSpaceInput(
   spaceId: string,
   space: ConsoleSpace | undefined,
   progress: ChangeOrderProgress,
-  skippedSpaceId: string | undefined,
+  skippedSpaceIds: readonly string[],
 ): ReportedHealthSpaceInput {
   return {
     loaded: consoleSpaceLoaded(space),
@@ -829,18 +839,17 @@ function reportedSpaceInput(
     /*
      * ⚠️ A SPACE THE PROMOTION PASSES OVER IS NEVER EVIDENCE, IN ANY STAGE.
      *
-     * Where the ChangeOrder's own Space holds the change from the start,
-     * `hasTakenChange` answers true for it by definition — it is where the
-     * change was made — but a promotion never asks it anything. The server
-     * skips it outright (`promotionSkippedSpaceId`), so no verdict a promotion
-     * reaches is ever about its workload. Where it does not hold the change
-     * from the start, it is promoted like any other Space and is evidence like
-     * any other.
+     * Where the Origins count as resolved, `hasTakenChange` answers true for
+     * them by definition — the change comes from them — but a promotion never
+     * asks them anything. The server skips each Origin outright
+     * (`promotionSkippedSpaceIds`), so no verdict a promotion reaches is ever
+     * about its workload. Every other Space, the one the ChangeOrder resides in
+     * included, is promoted like any other and is evidence like any other.
      *
      * `reachedStageIndices` already keeps the SOURCE row out of this channel's
      * reach by verdict. That guard does nothing once a real stage's selector
-     * covers the base — the ordinary `whole-component` shape, where the base is
-     * a member of a real, reached stage — and the base's own live status then
+     * covers an Origin — the ordinary `whole-component` shape, where the base is
+     * a member of a real, reached stage — and the Origin's own live status then
      * travels `failingReportedHealth` → `degradedReason` →
      * `deriveConsoleState` → `actionFor` and withdraws Promote from a promotion
      * `cub` performs.
@@ -849,7 +858,7 @@ function reportedSpaceInput(
      * verdict: a stage is `in-progress` precisely when some of its Spaces have
      * taken the change and some have not, so the whole stage cannot answer this.
      */
-    taken: spaceId !== skippedSpaceId && hasTakenChange(progress, spaceId),
+    taken: !skippedSpaceIds.includes(spaceId) && hasTakenChange(progress, spaceId),
   };
 }
 
@@ -867,21 +876,21 @@ function reportedSpaceInput(
  * name let a declared stage overwrite the synthetic source row's entry — the
  * same sentinel collision `previousStageOf` and `isFirst` already key by index
  * to avoid, re-opened in this channel. With it, an unreached stage's Degraded
- * report was read as the base's and withdrew Promote from a healthy ChangeOrder,
- * and the base's own failure was overwritten and drawn green.
+ * report was read as an Origin's and withdrew Promote from a healthy ChangeOrder,
+ * and an Origin's own failure was overwritten and drawn green.
  */
 function reportedHealthByStage(
   stages: readonly ChangeOrderStage[],
   bySpaceId: ReadonlyMap<string, ConsoleSpace>,
   progress: ChangeOrderProgress,
-  skippedSpaceId: string | undefined,
+  skippedSpaceIds: readonly string[],
 ): ReportedHealthChannel[] {
   // The same per-Space facts the gates read. One Space has one live status;
   // what differs between the channels is the question asked of it.
   //
-  // ⚠️ THE BASE IS WITHHELD FROM REAL STAGES AND FROM THOSE ONLY. Its own
-  // segment is the one place its report is the subject rather than evidence —
-  // a statement about the Space the change was authored in, which is what the
+  // ⚠️ THE ORIGINS ARE WITHHELD FROM REAL STAGES AND FROM THOSE ONLY. Their own
+  // segment is the one place their report is the subject rather than evidence —
+  // a statement about the Spaces the change comes from, which is what the
   // display channel exists to make — and `reachedStageIndices` already keeps
   // the source row out of the row's verdict. Inside a real stage the same
   // status IS read as evidence about a promotion, and that is the reach
@@ -889,7 +898,7 @@ function reportedHealthByStage(
   return stages.map((stage) =>
     reportedHealthOf(
       stage.spaceIds.map((id) =>
-        reportedSpaceInput(id, bySpaceId.get(id), progress, stage.isSource ? undefined : skippedSpaceId),
+        reportedSpaceInput(id, bySpaceId.get(id), progress, stage.isSource ? [] : skippedSpaceIds),
       ),
     ),
   );
@@ -940,7 +949,7 @@ function healthByStage(
  *
  * ⚠️ A POSITION, NOT A NAME, AND FOR THE USUAL REASON. `stage.id === lastStageId`
  * is true of the synthetic source row the moment a declared stage is called
- * `__change_order_source__`, which drew the base as the unverified last stage of a
+ * `__change_order_source__`, which drew the Origins as the unverified last stage of a
  * workflow it is not even part of.
  */
 function lastPromotableStageIndex(stages: readonly { isSource: boolean }[]): number {
@@ -1353,7 +1362,8 @@ function stagelessRow(
     hiddenReason: order.hiddenReason,
     changeWorkflowId: governingWorkflowId(order),
     spaceId: order.spaceId,
-    skippedSpaceId: promotionSkippedSpaceId(order.spaceId, order.updateType),
+    originSpaceIds: changeOrderOrigins(order),
+    skippedSpaceIds: promotionSkippedSpaceIds(order),
     spaceSlug: order.spaceSlug,
     createdAt: order.createdAt,
     updateType: effectiveUpdateType(order.updateType),
@@ -1373,8 +1383,8 @@ function stagelessRow(
     nextStageId: null,
     progressUnavailable: true,
     progress: deriveProgress({
-      changeOrderSpaceId: undefined,
-      ownSpaceReached: true,
+      originSpaceIds: [],
+      originsReached: true,
       state: undefined,
       resolvedSpaceIds: undefined,
       releasedSpaceIds: undefined,
@@ -1395,16 +1405,16 @@ function stagelessRow(
 }
 
 /**
- * The Spaces of a stage a Release publishes: its promotion targets (the Space the promotion
+ * The Spaces of a stage a Release publishes: its promotion targets (the Spaces the promotion
  * passes over left out) that have a release Target. The rail's `hasReleaseTargets` and the
  * stage card's Release read this one list, so they agree.
  */
 export function stageReleaseSpaceIds(
   spaceIds: readonly string[],
-  skippedSpaceId: string | undefined,
+  skippedSpaceIds: readonly string[],
   releaseTargetOf: (spaceId: string) => string | undefined,
 ): string[] {
-  return promotionTargets(spaceIds, skippedSpaceId).filter((id) => releaseTargetOf(id) !== undefined);
+  return promotionTargets(spaceIds, skippedSpaceIds).filter((id) => releaseTargetOf(id) !== undefined);
 }
 
 /**
@@ -1463,23 +1473,19 @@ export function buildConsoleRow(
       order.inScopeSpaceIds,
     );
   }
-  const sequence = buildChangeOrderSequence(
-    workflow,
-    stageSpacesByStageName,
-    changeOrderOwnSpaceReached(order.updateType) ? [order.spaceId ?? ''] : (order.sourceSpaceIds ?? []),
-    order.updateType === 'Invoke',
-  );
+  const origins = changeOrderOrigins(order);
+  const sequence = buildChangeOrderSequence(workflow, stageSpacesByStageName, origins, order.updateType === 'Invoke');
   // The server counts these toward `State` and no stage can promote into them,
   // so a ChangeOrder can have every stage done and still not be finished.
   const stagedSpaceIds = new Set(sequence.stages.flatMap((stage) => stage.spaceIds));
   const inScopeOutsideStages = (order.inScopeSpaceIds ?? []).some(
-    (spaceId) => spaceId !== order.spaceId && !stagedSpaceIds.has(spaceId),
+    (spaceId) => !origins.includes(spaceId) && !stagedSpaceIds.has(spaceId),
   );
 
-  const skippedSpaceId = promotionSkippedSpaceId(order.spaceId, order.updateType);
+  const skippedSpaceIds = promotionSkippedSpaceIds(order);
   const progress = deriveProgress({
-    changeOrderSpaceId: order.spaceId,
-    ownSpaceReached: changeOrderOwnSpaceReached(order.updateType),
+    originSpaceIds: origins,
+    originsReached: changeOrderOriginsReached(order.updateType),
     state: order.state,
     resolvedSpaceIds: order.resolvedSpaceIds,
     releasedSpaceIds: order.releasedSpaceIds,
@@ -1499,15 +1505,15 @@ export function buildConsoleRow(
         stage,
         previousStageSpaces,
         progress,
-        // The gate wording names the thing being promoted. Fleet-wide there is no
-        // single component, so the ChangeOrder's own Space is the honest stand-in.
-        componentName: order.spaceSlug ?? '',
+        // The gate wording names the thing being promoted: its Component, or, where its
+        // Spaces name no single one, the Space the ChangeOrder resides in.
+        componentName: orderComponent(order, bySpaceId)?.Slug ?? order.spaceSlug ?? '',
         changeOrderSlug: order.slug,
         customPrerequisites: workflow.CustomPrerequisites,
         attestationPrerequisites: workflow.AttestationPrerequisites,
-        // The server evaluates the first stage's prerequisites over the own Space when it holds
+        // The server evaluates the first stage's prerequisites over the Origins when they hold
         // the change, so the row must not call that stage ready while they are unanswered.
-        ownSpaceReached: changeOrderOwnSpaceReached(order.updateType),
+        originsReached: changeOrderOriginsReached(order.updateType),
       }),
       serverGatesByStage?.[stage.id],
       stage,
@@ -1540,7 +1546,7 @@ export function buildConsoleRow(
     sequence,
     progress,
     gateSpaceInput: (spaceId) => gateSpaceInput(spaceId, bySpaceId.get(spaceId)),
-    componentName: order.spaceSlug ?? '',
+    componentName: orderComponent(order, bySpaceId)?.Slug ?? order.spaceSlug ?? '',
     changeOrderSlug: order.slug,
   };
   // The same gates the completion verdict was taken from, so the row cannot
@@ -1550,7 +1556,7 @@ export function buildConsoleRow(
   // The display channel, derived once for the row and read by its state, its
   // blocker and every segment — the three surfaces that must never disagree
   // about whether a stage's workload is healthy.
-  const reportedByStageIndex = reportedHealthByStage(sequence.stages, bySpaceId, progress, skippedSpaceId);
+  const reportedByStageIndex = reportedHealthByStage(sequence.stages, bySpaceId, progress, skippedSpaceIds);
   const lastStageIndex = lastPromotableStageIndex(sequence.stages);
 
 
@@ -1600,7 +1606,7 @@ export function buildConsoleRow(
   const stages: ConsoleStage[] = sequence.stages.map((stage, i) => ({
     stageId: stage.id,
     hasReleaseTargets:
-      stageReleaseSpaceIds(stage.spaceIds, skippedSpaceId, (id) => bySpaceId.get(id)?.releaseTargetId).length > 0,
+      stageReleaseSpaceIds(stage.spaceIds, skippedSpaceIds, (id) => bySpaceId.get(id)?.releaseTargetId).length > 0,
     hasReleasePrerequisites: stageHasReleasePrerequisites(workflow, stage.id),
     spaceSlugs: stage.spaceIds
       .map((id) => bySpaceId.get(id)?.slug)
@@ -1626,7 +1632,8 @@ export function buildConsoleRow(
     hiddenReason: order.hiddenReason,
     changeWorkflowId: governingWorkflowId(order),
     spaceId: order.spaceId,
-    skippedSpaceId,
+    originSpaceIds: origins,
+    skippedSpaceIds,
     spaceSlug: order.spaceSlug,
     createdAt: order.createdAt,
     updateType: effectiveUpdateType(order.updateType),

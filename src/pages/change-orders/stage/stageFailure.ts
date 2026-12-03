@@ -12,6 +12,7 @@ import type { ChangeOrderPromotion, ChangeOrderPromotionFailure } from '@configh
 import { parseGateName } from '../../../utility/name-format-functions';
 import type { HistoryEntry } from '../changeOrderHistory';
 import type { ChangeOrderStageVerdict } from '../../x/apps/change-order/changeOrderTypes';
+import { isOriginSkip } from '../../x/apps/change-order/changeOrderStages';
 import { stageCardCopy } from './stageCardCopy';
 import type { ActionFailedSpace, StageByline, StageFailedSpace, StageFailure, StageFailureItem } from './stageTypes';
 
@@ -35,8 +36,6 @@ export interface StageFailureInput {
   stageId: string;
   verdict: ChangeOrderStageVerdict;
   targets: readonly string[];
-  /** The Space a promotion passes over on purpose (the ChangeOrder's own). */
-  baseSpaceId?: string;
   lastResult: SessionResult | null;
   /** The stage the last action was for. A result for another stage is not this stage's failure. */
   lastResultStageId?: string;
@@ -114,7 +113,8 @@ export function stageFailure(input: StageFailureInput): StageFailure | null {
   let outOfScope = false;
   for (const space of record.failure.Spaces ?? []) {
     if (space.SpaceID === undefined) continue;
-    if (space.Action === 'Skipped' && space.SpaceID === input.baseSpaceId) continue;
+    // An Origin is passed over on purpose: the change comes from it.
+    if (isOriginSkip(space)) continue;
     if (space.Action === 'Skipped') outOfScope = true;
     const slug = space.SpaceSlug ?? input.slugOf(space.SpaceID);
     const items = [

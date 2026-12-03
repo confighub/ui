@@ -155,10 +155,10 @@ function useReviewData(detail: ChangeOrderDetail, options: { poll?: boolean } = 
     return map;
   }, [spaces.data]);
 
-  const { workflow, sequence, baseSpaceId, baseSpaceSlug, ownSpaceReached, changeOrderId, workflowCompleted } = detail;
+  const { workflow, sequence, originSpaceIds, originsReached, changeOrderId, workflowCompleted } = detail;
   const gates = useMemo(
-    () => reviewedGates(workflow, sequence, { spaceSlugById, ownSpaceReached, baseSpaceId, baseSpaceSlug }),
-    [workflow, sequence, spaceSlugById, ownSpaceReached, baseSpaceId, baseSpaceSlug],
+    () => reviewedGates(workflow, sequence, { spaceSlugById, originsReached, originSpaceIds }),
+    [workflow, sequence, spaceSlugById, originsReached, originSpaceIds],
   );
 
   // Release dry runs: each Space of a release-gated stage promoted into and not yet released.
@@ -430,7 +430,7 @@ function decisionTypes(summary: GateReviewSummary | undefined): string[] {
  */
 export function useGateReviews(detail: ChangeOrderDetail, gates: readonly ReviewGateRef[]): UseGateReviewsResult {
   const data = useReviewData(detail, { poll: true });
-  const { changeOrderId, refreshServerGates, baseSpaceId, startTagId, endTagId } = detail;
+  const { changeOrderId, refreshServerGates, spaceId, startTagId, endTagId } = detail;
   const keys = gates.map((gate) => gate.key).join(',');
   const summary = useMemo(
     () => combineGateReviews(keys.split(',').flatMap((key) => (data.byGateKey[key] === undefined ? [] : [data.byGateKey[key]]))),
@@ -644,11 +644,11 @@ export function useGateReviews(detail: ChangeOrderDetail, gates: readonly Review
   const { reviewRequests, version, refetch: refetchDetail } = detail;
   const changeRequests = useCallback(
     async (edit: ReviewRequestsChange['edit']): Promise<ReviewRequestOutcome> => {
-      if (changeOrderId === undefined || baseSpaceId === undefined || reviewed === undefined) {
+      if (changeOrderId === undefined || spaceId === undefined || reviewed === undefined) {
         return { ok: false, message: 'There is no change order to change.' };
       }
       const { forbidden, ...outcome } = await changeReviewRequests(authFetch, {
-        spaceId: baseSpaceId,
+        spaceId: spaceId,
         changeOrderId,
         current: reviewRequests,
         version,
@@ -658,7 +658,7 @@ export function useGateReviews(detail: ChangeOrderDetail, gates: readonly Review
       if (outcome.ok) refetchDetail();
       return outcome;
     },
-    [changeOrderId, baseSpaceId, reviewed, reviewRequests, version, refetchDetail],
+    [changeOrderId, spaceId, reviewed, reviewRequests, version, refetchDetail],
   );
   const requestStage = reviewed?.requestStage ?? '';
   const requestReview = useCallback(

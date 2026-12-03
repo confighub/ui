@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * The state the change starts FROM: the base Space's Units immediately before
- * the change. The ChangeOrder console reads it for the resource identity of its
+ * The state the change starts FROM: the Units of the ChangeOrder's Origins
+ * immediately before the change. The ChangeOrder console reads it for the resource identity of its
  * source rows, because a change that alters identity (a rename, a namespace
  * rewrite) leaves the old spelling only on this side, and the stage rows are
  * keyed from it.
@@ -11,7 +11,7 @@
  * That state has a name in the API: `Before:ChangeOrder:<id>`, the same
  * reference a promotion's clone step uses to decide what a downstream Space
  * starts from. Resolved here via a bulk DRY-RUN restore
- * (`restore=Before:ChangeOrder:<id>`, `dry_run=true`, scoped to the base Space) —
+ * (`restore=Before:ChangeOrder:<id>`, `dry_run=true`, scoped to the Origins) —
  * the server resolves the reference and returns each unit's resolved Data
  * without persisting anything.
  *
@@ -21,9 +21,9 @@
  * more than the one row already at hand.
  *
  * WHEN IT CANNOT BE RESOLVED AT ALL, NOTHING IS CLAIMED: no fallback to the
- * base as it stands now, which already contains the change. A 207 whose items
- * are individually errored degrades per unit instead: an errored unit's slug is
- * simply absent from `dataBySlug`, and the caller then keys that row from the
+ * Origins as they stand now, which already contain the change. A 207 whose items
+ * are individually errored degrades per unit instead: an errored unit is
+ * simply absent from `dataByUnitId`, and the caller then keys that row from the
  * Unit's current data (see `useChangeOrderConsoleChanges.ts`).
  */
 
@@ -34,10 +34,8 @@ import { nonMergeClearanceParam } from '@/utility/clearance-functions';
 
 export interface UseChangeOrderBaselineArgs {
   changeOrderId: string | undefined;
-  /** The Space the ChangeOrder resides in. */
-  baseSpaceId: string | undefined;
-  /** Unit id → slug, for the base's Units, so the result can be keyed by name. */
-  baseUnitSlugById: ReadonlyMap<string, string>;
+  /** The ChangeOrder's Origins (`changeOrderOrigins`), whose Units the change starts from. */
+  originSpaceIds: readonly string[];
   skip: boolean;
 }
 
@@ -54,15 +52,16 @@ export interface UseChangeOrderBaselineArgs {
 export type ChangeOrderBaselineStatus = 'loading' | 'resolved' | 'unresolvable';
 
 export interface ChangeOrderBaseline {
-  /** Resource slug → its configuration data immediately before the change. */
-  dataBySlug: ReadonlyMap<string, string>;
+  /** Unit id → its configuration data immediately before the change. */
+  dataByUnitId: ReadonlyMap<string, string>;
   status: ChangeOrderBaselineStatus;
 }
 
 const EMPTY: ReadonlyMap<string, string> = new Map();
 
 export function useChangeOrderBaseline(args: UseChangeOrderBaselineArgs): ChangeOrderBaseline {
-  const { changeOrderId, baseSpaceId, baseUnitSlugById, skip } = args;
+  const { changeOrderId, originSpaceIds, skip } = args;
+  const origins = useMemo(() => [...originSpaceIds].sort(), [originSpaceIds]);
 
   const [restorePatch] = useBulkPatchUnitsMutation();
   const [dataByUnitId, setDataByUnitId] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -71,9 +70,9 @@ export function useChangeOrderBaseline(args: UseChangeOrderBaselineArgs): Change
   // to be tri-state rather than a plain "loaded" boolean (rule 16).
   const [outcome, setOutcome] = useState<'succeeded' | 'failed' | undefined>(undefined);
 
-  const scopeKey = skip || baseSpaceId === undefined || changeOrderId === undefined
+  const scopeKey = skip || origins.length === 0 || changeOrderId === undefined
     ? ''
-    : `${baseSpaceId}|${changeOrderId}`;
+    : `${origins.join(',')}|${changeOrderId}`;
 
   // Guards against re-issuing the same mutation-shaped request on every
   // render — a bulk PATCH used as a read does not cache/dedupe like an RTK
@@ -89,15 +88,15 @@ export function useChangeOrderBaseline(args: UseChangeOrderBaselineArgs): Change
     /*
      * Switching ChangeOrder mid-flight leaves the previous request still in the
      * air. Its response must not land on the newer scope's state — and nothing
-     * downstream would catch it if it did, because two ChangeOrders over a
-     * shared base Space resolve the SAME unit ids, so a stale baseline merges
+     * downstream would catch it if it did, because two ChangeOrders from a
+     * shared Origin resolve the SAME unit ids, so a stale baseline merges
      * in silently and reads as real drift. Keyed the same way
      * `useChangeOrderChanges.ts` keys its cache.
      */
     const requestedKey = scopeKey;
 
     restorePatch({
-      where: `SpaceID = '${baseSpaceId}'`,
+      where: `SpaceID IN (${origins.map((id) => `'${id}'`).join(', ')})`,
       restore: `Before:ChangeOrder:${changeOrderId}`,
       clearance: nonMergeClearanceParam(),
       dryRun: true,
@@ -130,25 +129,19 @@ export function useChangeOrderBaseline(args: UseChangeOrderBaselineArgs): Change
         // no baseline at all for this scope — see the "unresolvable" note above.
         setOutcome('failed');
       });
-  }, [scopeKey, baseSpaceId, changeOrderId, restorePatch]);
+  }, [scopeKey, origins, changeOrderId, restorePatch]);
 
   return useMemo(() => {
     if (scopeKey === '' || outcome === undefined) {
-      return { dataBySlug: EMPTY, status: 'loading' as const };
-    }
-
-    const dataBySlug = new Map<string, string>();
-    for (const [unitId, data] of dataByUnitId) {
-      const slug = baseUnitSlugById.get(unitId);
-      if (slug !== undefined) dataBySlug.set(slug, data);
+      return { dataByUnitId: EMPTY, status: 'loading' as const };
     }
 
     /*
      * Resolving nothing is not a baseline — reporting it as resolved would let
      * every Space's whole configuration read as drift. Covers both a
      * request-level failure (`outcome === 'failed'`) and a 207 whose every
-     * item errored (`outcome === 'succeeded'` but `dataBySlug` still empty).
+     * item errored (`outcome === 'succeeded'` but `dataByUnitId` still empty).
      */
-    return { dataBySlug, status: dataBySlug.size > 0 ? 'resolved' as const : 'unresolvable' as const };
-  }, [scopeKey, outcome, dataByUnitId, baseUnitSlugById]);
+    return { dataByUnitId, status: dataByUnitId.size > 0 ? 'resolved' as const : 'unresolvable' as const };
+  }, [scopeKey, outcome, dataByUnitId]);
 }

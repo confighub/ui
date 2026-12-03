@@ -47,6 +47,7 @@ import { promotionClearance } from '@/utility/clearance-functions';
 import { gatesBlockPromotion } from './changeOrderFooterModel';
 import { changeOrderCopy } from './changeOrderCopy';
 import { describeRequestError } from './changeOrderAbort';
+import { isOriginSkip } from './changeOrderStages';
 
 /** Outcome of one stage-level action, for the pane to report. */
 export interface ChangeOrderActionResult {
@@ -119,10 +120,10 @@ const NOTHING_TO_DO: ChangeOrderActionResult = { ok: true, message: '', didNothi
  */
 export function promoteHasNothingToDo(
   changeOrderId: string | undefined,
-  baseSpaceId: string | undefined,
+  spaceId: string | undefined,
   spaceIds: readonly string[],
 ): boolean {
-  return changeOrderId === undefined || baseSpaceId === undefined || spaceIds.length === 0;
+  return changeOrderId === undefined || spaceId === undefined || spaceIds.length === 0;
 }
 
 /**
@@ -279,15 +280,7 @@ export interface PromoteSummary {
  * written, "nothing was changed" is false; with none, the partial-failure copy
  * is.
  */
-export function summarisePromote(
-  result: PromoteResult | undefined,
-  /**
-   * The ChangeOrder's own Space, the one skip that means nothing is wrong.
-   * Absent, every skip is reported — the loud answer, which is the right
-   * default when the benign case cannot be recognised.
-   */
-  baseSpaceId: string | undefined,
-): PromoteSummary {
+export function summarisePromote(result: PromoteResult | undefined): PromoteSummary {
   const failures: string[] = [];
   const failuresBySpace: PromoteFailureItem[] = [];
   let writtenSpaceCount = 0;
@@ -311,13 +304,13 @@ export function summarisePromote(
 
     const spaceMessage =
       nonEmpty(space.Error?.Message) ??
-      (reportsReason(space, result?.DryRun === true, baseSpaceId) ? nonEmpty(space.Message || space.Reason) : null);
+      (reportsReason(space, result?.DryRun === true) ? nonEmpty(space.Message || space.Reason) : null);
     const spaceFailure = spaceMessage === null ? null : itemFailure(spaceName, spaceMessage);
     if (spaceFailure !== null && spaceMessage !== null) {
       failures.push(spaceFailure);
       failuresBySpace.push({ ...where, message: spaceMessage });
       // Asked separately, and of a different question. See `outOfScope`.
-      if (outOfScope(space, baseSpaceId)) outOfScopeSpace = true;
+      if (outOfScope(space)) outOfScopeSpace = true;
     }
 
     let wrote = false;
@@ -370,15 +363,13 @@ function nonEmpty(text: string | undefined): string | null {
 function reportsReason(
   space: NonNullable<PromoteResult['Spaces']>[number],
   dryRun: boolean,
-  baseSpaceId: string | undefined,
 ): boolean {
   switch (space.Action) {
     case 'Failed':
       return true;
     case 'Skipped':
-      // Every skip but the ChangeOrder's own Space is a variant that asked for
-      // the change and did not get it.
-      return space.SpaceID === undefined || space.SpaceID !== baseSpaceId;
+      // Every skip but an Origin's is a variant that asked for the change and did not get it.
+      return !isOriginSkip(space);
     case 'Blocked':
       // On a dry run this is a preview that could not be taken, not a variant
       // that missed out; on an apply it is a variant left behind.
@@ -403,12 +394,8 @@ function reportsReason(
  * either of them that running again changes nothing denies the remedy that
  * actually works.
  */
-function outOfScope(
-  space: NonNullable<PromoteResult['Spaces']>[number],
-  baseSpaceId: string | undefined,
-): boolean {
-  if (space.Action !== 'Skipped') return false;
-  return space.SpaceID === undefined || space.SpaceID !== baseSpaceId;
+function outOfScope(space: NonNullable<PromoteResult['Spaces']>[number]): boolean {
+  return space.Action === 'Skipped' && !isOriginSkip(space);
 }
 
 /**
@@ -511,11 +498,11 @@ export function promoteRefusal(request: PromoteRequest): string | null {
  */
 export function promotePrecheck(
   changeOrderId: string | undefined,
-  baseSpaceId: string | undefined,
+  spaceId: string | undefined,
   spaceIds: readonly string[],
   request: PromoteRequest,
 ): ChangeOrderActionResult | null {
-  if (promoteHasNothingToDo(changeOrderId, baseSpaceId, spaceIds)) return NOTHING_TO_DO;
+  if (promoteHasNothingToDo(changeOrderId, spaceId, spaceIds)) return NOTHING_TO_DO;
   const refusal = promoteRefusal(request);
   return refusal === null ? null : { ok: false, message: refusal, gatesHolding: refusal };
 }
@@ -642,13 +629,11 @@ export interface UseChangeOrderActionsArgs {
   /**
    * The Space the ChangeOrder lives in.
    *
-   * A ChangeOrder that does not yet know its base has not loaded, and promoting it
+   * A ChangeOrder that does not yet know its Space has not loaded, and promoting it
    * would ask the server to act on half a ChangeOrder — so it is the precheck's
-   * second question. It is also the one Space a promotion skips on purpose,
-   * which is how `summarisePromote` tells that skip from a variant that missed
-   * the change.
+   * second question.
    */
-  baseSpaceId: string | undefined;
+  spaceId: string | undefined;
   /** Called after any action settles, so the caller can refetch. */
   onSettled?: () => void;
   /**
@@ -735,7 +720,7 @@ export interface ChangeOrderActions {
 }
 
 export function useChangeOrderActions(args: UseChangeOrderActionsArgs): ChangeOrderActions {
-  const { changeOrderId, baseSpaceId, onSettled, updateType } = args;
+  const { changeOrderId, spaceId, onSettled, updateType } = args;
   const clearance = useMemo(() => promotionClearance(updateType), [updateType]);
 
   const [runPromote] = usePromoteMutation();
@@ -790,7 +775,7 @@ export function useChangeOrderActions(args: UseChangeOrderActionsArgs): ChangeOr
        * an error, so previewing it would answer a perfectly ordinary question
        * with a server failure.
        */
-      if (promotePrecheck(changeOrderId, baseSpaceId, spaceIds, request) !== null) {
+      if (promotePrecheck(changeOrderId, spaceId, spaceIds, request) !== null) {
         setPromotePreview(NO_PREVIEW);
         return;
       }
@@ -810,7 +795,7 @@ export function useChangeOrderActions(args: UseChangeOrderActionsArgs): ChangeOr
         const plan = result.Plan;
         if (typeof plan === 'string' && plan.length > 0) plannedRef.current = { selector, plan };
 
-        const summary = summarisePromote(result, baseSpaceId);
+        const summary = summarisePromote(result);
         setPromotePreview({
           loading: false,
           reachedSpaceCount: summary.reachedSpaceCount,
@@ -827,18 +812,18 @@ export function useChangeOrderActions(args: UseChangeOrderActionsArgs): ChangeOr
         const gatesHolding = promoteGatesHolding(body);
         setPromotePreview({
           loading: false,
-          reachedSpaceCount: summarisePromote(body, baseSpaceId).reachedSpaceCount,
+          reachedSpaceCount: summarisePromote(body).reachedSpaceCount,
           gatesHolding,
           error: gatesHolding === null ? describeRequestError(error) : null,
         });
       }
     },
-    [changeOrderId, baseSpaceId, clearance, runPromote],
+    [changeOrderId, spaceId, clearance, runPromote],
   );
 
   const promote = useCallback(
     async (spaceIds: string[], request: PromoteRequest): Promise<ChangeOrderActionResult> => {
-      const stopNow = promotePrecheck(changeOrderId, baseSpaceId, spaceIds, request);
+      const stopNow = promotePrecheck(changeOrderId, spaceId, spaceIds, request);
       if (stopNow !== null) {
         // A refusal is a verdict the footer keeps showing; having had nothing
         // to do is not one, and recording it would clear a banner still
@@ -885,7 +870,7 @@ export function useChangeOrderActions(args: UseChangeOrderActionsArgs): ChangeOr
           },
         }).unwrap();
 
-        const summary = summarisePromote(result, baseSpaceId);
+        const summary = summarisePromote(result);
         const failure = promoteFailureResult(summary, spaceIds.length);
         if (failure !== null) {
           setLastResult(failure, request.stageId);
@@ -924,7 +909,7 @@ export function useChangeOrderActions(args: UseChangeOrderActionsArgs): ChangeOr
         onSettled?.();
       }
     },
-    [changeOrderId, baseSpaceId, clearance, runPromote, setLastResult, onSettled],
+    [changeOrderId, spaceId, clearance, runPromote, setLastResult, onSettled],
   );
 
   /** Publish one Space, waiting out a gate re-evaluation but nothing else. */

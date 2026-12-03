@@ -24,6 +24,8 @@ export interface UseFanOutImageChangesArgs {
   changeOrderId: string | undefined;
   startTagId: string | undefined;
   endTagId: string | undefined;
+  /** The ChangeOrder's Origins (`changeOrderOrigins`), where the source Units are. */
+  originSpaceIds: readonly string[];
   inScopeSpaceIds: readonly string[] | undefined;
   /** `ChangeOrder.UpdateType`: only TransformPaths narrows the change to the paths its Links read. */
   updateType: string | undefined;
@@ -34,9 +36,9 @@ export interface UseFanOutImageChangesArgs {
 /**
  * The image and version changes of a fan-out ChangeOrder (TransformPaths, Upsert, Insert), for a list row.
  *
- * Its change is made in source Units outside its own Space, which its two Tags mark, so the diff of its own
- * Space (`useChangeOrderImageChanges`) sees nothing. Three small reads, none of them tagged for refetching:
- * the Revisions the Tags mark outside the scope (which names the source Units), the in-scope Links that take
+ * Its change is made in source Units of its Origins, which its two Tags mark. Three small reads, none of them
+ * tagged for refetching: the Revisions the Tags mark in the Origins (which names the source Units), the in-scope
+ * Links that take
  * from them (which say which paths the change can carry), and the Units' diff from the start Tag to the end
  * Tag. The same where-clauses the detail page's `useFanOutSource` uses, but a diff instead of two downloads of
  * every Unit's configuration.
@@ -48,12 +50,16 @@ export function useFanOutImageChanges({
   changeOrderId,
   startTagId,
   endTagId,
+  originSpaceIds,
   inScopeSpaceIds,
   updateType,
   skip = false,
 }: UseFanOutImageChangesArgs): ImageChanges {
   const inScope = useMemo(() => [...(inScopeSpaceIds ?? [])].sort(), [inScopeSpaceIds]);
-  const revisionWheres = useMemo(() => fanOutRevisionWheres(startTagId, endTagId, inScope), [startTagId, endTagId, inScope]);
+  const revisionWheres = useMemo(
+    () => fanOutRevisionWheres(startTagId, endTagId, originSpaceIds),
+    [startTagId, endTagId, originSpaceIds],
+  );
   const named = changeOrderId !== undefined && changeOrderId !== '' && revisionWheres !== undefined;
 
   const revisions = useGetTaggedRevisionsQuery(

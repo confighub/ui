@@ -489,7 +489,7 @@ const ConsoleRowLine = memo(function ConsoleRowLine({
       <Box sx={IMAGE_CHANGE_CELL}>
         <ImageChangeCell
           changeOrderId={row.changeOrderId}
-          baseSpaceId={row.spaceId}
+          originSpaceIds={row.originSpaceIds}
           updateType={row.updateType}
           startTagId={row.startTagId}
           endTagId={row.endTagId}
@@ -1710,7 +1710,7 @@ export function ChangeOrdersConsole(props: ChangeOrdersConsoleProps) {
       request(intent, {
         changeOrderId: row.changeOrderId,
         slug: row.slug,
-        baseSpaceId: row.spaceId,
+        spaceId: row.spaceId,
         startTagId: row.startTagId,
         abortedReason: row.abortedReason,
         progress: row.progress,
@@ -1728,7 +1728,7 @@ export function ChangeOrdersConsole(props: ChangeOrdersConsoleProps) {
   const [promoteRow, setPromoteRow] = useState<ConsoleRow | null>(null);
   const actions = useChangeOrderActions({
     changeOrderId: promoteRow?.changeOrderId,
-    baseSpaceId: promoteRow?.spaceId,
+    spaceId: promoteRow?.spaceId,
     onSettled: data.refetch,
     updateType: promoteRow?.updateType,
   });

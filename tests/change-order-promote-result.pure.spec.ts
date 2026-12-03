@@ -68,7 +68,7 @@ const PROMOTED_DEV: PromoteResult = {
 };
 
 test('a clean promote reports no failure and names what it wrote', () => {
-  const summary = summarisePromote(PROMOTED_DEV, BASE_SPACE_ID);
+  const summary = summarisePromote(PROMOTED_DEV);
   expect(summary.failures).toEqual([]);
   expect(summary.writtenSpaceCount).toBe(1);
   expect(summary.reachedSpaceCount).toBe(1);
@@ -90,7 +90,6 @@ test('a 207 is told apart from a failure: what landed is named as landed', () =>
         },
       ],
     },
-    BASE_SPACE_ID,
   );
 
   expect(summary.failures).toHaveLength(1);
@@ -134,7 +133,6 @@ test('a link that failed to land is a failure, not a detail', () => {
         },
       ],
     },
-    BASE_SPACE_ID,
   );
 
   expect(summary.failures).toHaveLength(1);
@@ -156,7 +154,6 @@ test('a link named only by the resource it comes from is still named', () => {
         },
       ],
     },
-    BASE_SPACE_ID,
   );
   expect(summary.failures[0]).toContain('app');
 });
@@ -176,7 +173,6 @@ test('a Space that could not be planned at all is a failure, reason and all', ()
         },
       ],
     },
-    BASE_SPACE_ID,
   );
 
   expect(summary.failures).toHaveLength(1);
@@ -188,7 +184,6 @@ test('a Space that could not be planned at all is a failure, reason and all', ()
 test('a failed item with no name is still reported rather than dropped', () => {
   const summary = summarisePromote(
     { Spaces: [{ Action: 'Promote', Units: [{ Action: 'Clone', Error: { Message: 'refused' } }] }] },
-    BASE_SPACE_ID,
   );
   expect(summary.failures).toHaveLength(1);
   expect(summary.failures[0]).toContain(changeOrderCopy.unnamedResource);
@@ -231,7 +226,6 @@ test('variants the change order does not cover are reported, not silently droppe
         },
       ],
     },
-    BASE_SPACE_ID,
   );
 
   expect(summary.failures).toHaveLength(2);
@@ -248,12 +242,12 @@ test('variants the change order does not cover are reported, not silently droppe
 });
 
 /*
- * THE ONE SKIP THAT IS CORRECT, AND IT MUST STAY QUIET. The ChangeOrder's own
- * Space is skipped because the change was authored there. Reporting it would
- * make every ordinary promotion complain about itself, which is how a warning
- * that matters stops being read.
+ * THE ONE SKIP THAT IS CORRECT, AND IT MUST STAY QUIET. An Origin is skipped
+ * because the change comes from it. Reporting it would make every ordinary
+ * promotion complain about itself, which is how a warning that matters stops
+ * being read.
  */
-test("the change order's own Space is skipped without complaint", () => {
+test('an Origin is skipped without complaint', () => {
   const summary = summarisePromote(
     {
       Spaces: [
@@ -262,35 +256,40 @@ test("the change order's own Space is skipped without complaint", () => {
           SpaceID: BASE_SPACE_ID,
           SpaceSlug: 'base',
           Action: 'Skipped',
-          Reason: 'the space the change order was created in',
+          Reason: 'Origin',
+          Message: 'a space the change comes from',
         },
       ],
     },
-    BASE_SPACE_ID,
   );
 
   expect(summary.failures).toEqual([]);
   expect(summary.writtenSpaceCount).toBe(1);
 });
 
-test('without a base Space to recognise, every skip is reported', () => {
-  // Failing loud is the right default: the alternative is staying silent about
-  // a variant that missed the change because the caller could not name the one
-  // Space that is meant to.
-  const summary = summarisePromote(
-    {
-      Spaces: [
-        {
-          SpaceID: BASE_SPACE_ID,
-          SpaceSlug: 'base',
-          Action: 'Skipped',
-          Reason: 'the space the change order was created in',
-        },
-      ],
-    },
-    undefined,
-  );
+test('a skip is quiet only when the server says the change comes from that Space', () => {
+  // By the server's Reason, not by which Space it is: the Space a ChangeOrder resides in is
+  // promoted like any other unless it is an Origin, and a skip of it then missed the change.
+  const summary = summarisePromote({
+    Spaces: [
+      {
+        SpaceID: BASE_SPACE_ID,
+        SpaceSlug: 'base',
+        Action: 'Skipped',
+        Reason: 'NotInScope',
+        Message: 'add the space to its InScopeSpaceIDs first',
+      },
+    ],
+  });
   expect(summary.failures).toHaveLength(1);
+  expect(summary.outOfScopeSpace).toBe(true);
+});
+
+test('a failure recorded before the Origin reason was named is quiet too', () => {
+  const summary = summarisePromote({
+    Spaces: [{ SpaceID: BASE_SPACE_ID, SpaceSlug: 'base', Action: 'Skipped', Reason: 'ChangeOrderSpace' }],
+  });
+  expect(summary.failures).toEqual([]);
 });
 
 /*
@@ -316,7 +315,6 @@ test('a Space a dry run could not plan was not previewed', () => {
         },
       ],
     },
-    BASE_SPACE_ID,
   );
 
   // Two Spaces answered for, one previewed. Nothing is wrong — and the
@@ -337,11 +335,11 @@ test('a Space that was skipped still counts as answered for', () => {
           SpaceID: BASE_SPACE_ID,
           SpaceSlug: 'base',
           Action: 'Skipped',
-          Reason: 'the space the change order was created in',
+          Reason: 'Origin',
+          Message: 'a space the change comes from',
         },
       ],
     },
-    BASE_SPACE_ID,
   );
   expect(summary.reachedSpaceCount).toBe(2);
 });
@@ -372,7 +370,6 @@ test('a Space that failed is reported, and is not beyond a retry', () => {
         },
       ],
     },
-    BASE_SPACE_ID,
   );
 
   expect(summary.failures).toHaveLength(1);
@@ -395,7 +392,6 @@ test('a Space blocked behind a failed upstream is reported, and is not beyond a 
         },
       ],
     },
-    BASE_SPACE_ID,
   );
 
   expect(summary.failures).toHaveLength(1);
@@ -429,7 +425,6 @@ test('a Space whose every write failed did not take the change', () => {
         },
       ],
     },
-    BASE_SPACE_ID,
   );
 
   expect(summary.failures).toHaveLength(2);
@@ -453,7 +448,6 @@ test('one surviving write is enough to have written', () => {
         },
       ],
     },
-    BASE_SPACE_ID,
   );
   expect(summary.writtenSpaceCount).toBe(1);
 });
@@ -477,7 +471,6 @@ test('a Space whose only surviving entries change nothing has not written', () =
         },
       ],
     },
-    BASE_SPACE_ID,
   );
   expect(summary.writtenSpaceCount).toBe(0);
 });
@@ -502,7 +495,6 @@ test('Spaces that were already level are reached but not written', () => {
         },
       ],
     },
-    BASE_SPACE_ID,
   );
 
   expect(summary.failures).toEqual([]);
@@ -511,8 +503,8 @@ test('Spaces that were already level are reached but not written', () => {
 });
 
 test('an empty response is nothing reached, not a silent success', () => {
-  expect(summarisePromote(undefined, BASE_SPACE_ID).reachedSpaceCount).toBe(0);
-  expect(summarisePromote({}, BASE_SPACE_ID).writtenSpaceCount).toBe(0);
+  expect(summarisePromote(undefined).reachedSpaceCount).toBe(0);
+  expect(summarisePromote({}).writtenSpaceCount).toBe(0);
 });
 
 // ── The refusal, which arrives as a 409 body rather than as a status ────────
@@ -631,7 +623,6 @@ test('failuresBySpace holds one entry per failure, with its Space and Unit', () 
         { SpaceID: 'prod-2', SpaceSlug: 'prod-eu', Action: 'Failed', Error: { Message: 'merge refused' } },
       ],
     },
-    BASE_SPACE_ID,
   );
   expect(summary.failures).toHaveLength(3);
   expect(summary.failuresBySpace).toEqual([
@@ -655,7 +646,6 @@ test('a Space passed over is in failuresBySpace in the server words, and the ben
         },
       ],
     },
-    BASE_SPACE_ID,
   );
   expect(summary.failuresBySpace).toEqual([
     { spaceId: 'qa-1', spaceSlug: 'qa', message: 'add the space to its InScopeSpaceIDs first' },
@@ -663,7 +653,7 @@ test('a Space passed over is in failuresBySpace in the server words, and the ben
 });
 
 test('a clean promote has no failuresBySpace', () => {
-  expect(summarisePromote(PROMOTED_DEV, BASE_SPACE_ID).failuresBySpace).toEqual([]);
+  expect(summarisePromote(PROMOTED_DEV).failuresBySpace).toEqual([]);
 });
 
 /*
@@ -692,7 +682,6 @@ test('a passed-over promote is marked outOfScope; a partial one is not', () => {
           { SpaceID: 'qa-1', SpaceSlug: 'qa', Action: 'Skipped', Reason: 'NotInScope', Message: 'add the space to its InScopeSpaceIDs first' },
         ],
       },
-      BASE_SPACE_ID,
     ),
     2,
   );
@@ -709,14 +698,13 @@ test('a passed-over promote is marked outOfScope; a partial one is not', () => {
           { SpaceID: 'dev-2', SpaceSlug: 'dev-eu', Action: 'Promote', Units: [{ Action: 'Clone', Slug: 'config', Error: { Message: 'already exists' } }] },
         ],
       },
-      BASE_SPACE_ID,
     ),
     2,
   );
   expect(partial?.ok).toBe(false);
   expect(partial?.outOfScope).toBeUndefined();
 
-  expect(promoteFailureResult(summarisePromote(PROMOTED_DEV, BASE_SPACE_ID), 1)).toBeNull();
+  expect(promoteFailureResult(summarisePromote(PROMOTED_DEV), 1)).toBeNull();
 });
 
 /*

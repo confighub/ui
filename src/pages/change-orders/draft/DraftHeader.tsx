@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { memo, useCallback, useMemo } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 
 import Box from '@mui/material/Box';
 import InputBase from '@mui/material/InputBase';
@@ -70,6 +71,8 @@ export interface DraftHeaderProps {
   /** The kind of change each past ChangeOrder made, for the template picker. */
   kindOf: (order: DraftPastChangeOrder) => DraftKind | undefined;
   takenSlugs: ReadonlySet<string>;
+  /** The Space the ChangeOrder is made in: the first part of its path, before the name. */
+  space?: { spaceId: string; slug: string };
   componentName: string;
   /** The Component's slug (or the base Space's): what a name with no last ChangeOrder starts from. */
   nameStem: string;
@@ -98,6 +101,7 @@ export const DraftHeader = memo(function DraftHeader({
   pastChangeOrders,
   kindOf,
   takenSlugs,
+  space,
   componentName,
   nameStem,
   onChange,
@@ -133,6 +137,23 @@ export const DraftHeader = memo(function DraftHeader({
     <Box id={draftPlaceId('title')} tabIndex={-1} sx={PLACE_SX}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
         <Box component="h1" sx={{ margin: 0, font: 'inherit', display: 'block', flex: 'none', maxWidth: '100%' }}>
+          {space !== undefined ? (
+            <Box
+              component="span"
+              data-testid="draft-title-space"
+              translate="no"
+              sx={{ ...NAME_TYPE, padding: '1px 0', fontWeight: changeOrderType.weight.regular, color: changeOrderInk.muted, verticalAlign: 'top' }}
+            >
+              <Box
+                component={RouterLink}
+                to={`/spaces/${space.spaceId}`}
+                sx={{ color: 'inherit', textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}
+              >
+                {space.slug}
+              </Box>
+              /
+            </Box>
+          ) : null}
           {/*
             The field is as wide as the name (or, empty, as its suggestion): a hidden copy of that
             text, in the same type, sizes the grid cell the input fills.

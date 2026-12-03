@@ -22,7 +22,6 @@ export interface UseStageConfirmArgs {
   stageName: string;
   actions: ChangeOrderActions;
   dryRun: StageDryRun;
-  baseSpaceId: string | undefined;
   /** A gate evaluated and failed: nothing is promoted, whatever the box offers. */
   gatesBlock: boolean;
   failedGateCount: number;
@@ -49,8 +48,8 @@ const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(r
 
 const ok = (answer: StageDryRunAnswer | undefined): answer is StageDryRunAnswer => answer !== undefined && answer.status >= 200 && answer.status < 300;
 
-function summaryOf(answer: StageDryRunAnswer, baseSpaceId: string | undefined): DryRunSummary | undefined {
-  const classified = classifyDryRunAnswer({ status: answer.status, body: answer.body }, baseSpaceId);
+function summaryOf(answer: StageDryRunAnswer): DryRunSummary | undefined {
+  const classified = classifyDryRunAnswer({ status: answer.status, body: answer.body });
   return classified.kind === 'done' ? classified.summary : undefined;
 }
 
@@ -83,7 +82,7 @@ function summaryOf(answer: StageDryRunAnswer, baseSpaceId: string | undefined): 
  * revisiting this first.
  */
 export function useStageConfirm(args: UseStageConfirmArgs) {
-  const { stageId, stageName, actions, dryRun, baseSpaceId, gatesBlock, failedGateCount, targets, releaseSpaceIds, failure, nameOfSpace, announce, focusAfter, setRunning, onStageActed } = args;
+  const { stageId, stageName, actions, dryRun, gatesBlock, failedGateCount, targets, releaseSpaceIds, failure, nameOfSpace, announce, focusAfter, setRunning, onStageActed } = args;
   const stageHasTargets = releaseSpaceIds.length > 0;
   /** The stage whose confirm found no dry-run answer: the confirm then asks for "anyway". */
   const [noDryRun, setNoDryRun] = useState<string | null>(null);
@@ -153,7 +152,7 @@ export function useStageConfirm(args: UseStageConfirmArgs) {
         actions.adoptPlan(null);
       } else {
         // What the reader saw when they clicked: a one-click writes only that.
-        const shown = how.oneClick && ok(dryRun.answer) ? summaryOf(dryRun.answer, baseSpaceId) : undefined;
+        const shown = how.oneClick && ok(dryRun.answer) ? summaryOf(dryRun.answer) : undefined;
         let answer: StageDryRunAnswer | undefined;
         setChecking(stageId);
         try {
@@ -161,7 +160,7 @@ export function useStageConfirm(args: UseStageConfirmArgs) {
         } finally {
           setChecking(null);
         }
-        const classified: DryRunAnswer = answer === undefined ? { kind: 'unavailable' } : classifyDryRunAnswer({ status: answer.status, body: answer.body }, baseSpaceId);
+        const classified: DryRunAnswer = answer === undefined ? { kind: 'unavailable' } : classifyDryRunAnswer({ status: answer.status, body: answer.body });
         if (classified.kind === 'unavailable') {
           setNoDryRun(stageId);
           return false;
@@ -203,7 +202,7 @@ export function useStageConfirm(args: UseStageConfirmArgs) {
       if (result.ok) onStageActed(stageId);
       return true;
     },
-    [stageId, stageName, announce, actions, releaseSpaceIds, gatesBlock, noDryRun, dryRun, baseSpaceId, failedGateCount, stageHasTargets, targets, failure, nameOfSpace, focusAfter, setRunning, settled, stopped, releaseTo, onStageActed],
+    [stageId, stageName, announce, actions, releaseSpaceIds, gatesBlock, noDryRun, dryRun, failedGateCount, stageHasTargets, targets, failure, nameOfSpace, focusAfter, setRunning, settled, stopped, releaseTo, onStageActed],
   );
   const onCancel = useCallback(() => {
     setNoDryRun(null);

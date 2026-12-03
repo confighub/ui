@@ -104,9 +104,9 @@ export function useStagePreload(args: {
         if (wantsDryRun(next.id)) {
           await preloadStageDryRun({
             changeOrderId: detail.changeOrderId,
-            baseSpaceId: detail.baseSpaceId,
+            spaceId: detail.spaceId,
             stageId: next.id,
-            targetSpaceIds: promotionTargets(next.spaceIds, detail.skippedSpaceId),
+            targetSpaceIds: promotionTargets(next.spaceIds, detail.skippedSpaceIds),
             refreshKey,
             updateType: detail.updateType,
           });

@@ -36,7 +36,7 @@ const PLANNED_SPACE_ACTIONS: ReadonlySet<string> = new Set(['Promote', 'Unchange
  * Failures are worded by `summarisePromote`, Space by Space, so the line and the
  * failure state say the same thing the console says.
  */
-export function summariseDryRun(result: PromoteResult | undefined, baseSpaceId: string | undefined): DryRunSummary {
+export function summariseDryRun(result: PromoteResult | undefined): DryRunSummary {
   let unitCount = 0;
   let spaceCount = 0;
   let reached = 0;
@@ -58,7 +58,7 @@ export function summariseDryRun(result: PromoteResult | undefined, baseSpaceId: 
     unitCount += changing;
     if (space.Action === 'Promote' && changing > 0) spaceCount += 1;
 
-    const own = summarisePromote({ ...result, Spaces: [space] }, baseSpaceId).failures;
+    const own = summarisePromote({ ...result, Spaces: [space] }).failures;
     if (own.length > 0) {
       failures.push(...own);
       if (space.SpaceID !== undefined) failuresBySpace.set(space.SpaceID, own);
@@ -91,10 +91,10 @@ export function samePlan(a: DryRunSummary, b: DryRunSummary): boolean {
  * - Any other 4xx: refused, with the server's reason, as the confirmation dialog does.
  * - No status, or 5xx: the server could not answer, which says nothing about the stage.
  */
-export function classifyDryRunAnswer(answer: ServerAnswer, baseSpaceId: string | undefined): DryRunAnswer {
+export function classifyDryRunAnswer(answer: ServerAnswer): DryRunAnswer {
   const { status, body } = answer;
   if (status >= 200 && status < 300) {
-    const summary = summariseDryRun(promoteResultBody(body), baseSpaceId);
+    const summary = summariseDryRun(promoteResultBody(body));
     return summary.failures.length > 0 ? { kind: 'fails', summary } : { kind: 'done', summary };
   }
   if (status === 409) {

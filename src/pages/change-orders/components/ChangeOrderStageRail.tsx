@@ -496,9 +496,8 @@ export interface ChangeOrderStageRailDetailProps {
   /** `Final.Prerequisites` over the last stage's own Spaces — the step's checklist. */
   finalGates: ChangeOrderGate[];
   /**
-   * What the source node names, where it is not the base the rest of the page is about:
-   * the Spaces a fan-out ChangeOrder's change was made in, or the Invocation an Invoke
-   * ChangeOrder runs. Empty otherwise.
+   * What the source node names: the Spaces the change was made in, its Origins, or the
+   * Invocation an Invoke ChangeOrder runs. Empty while they are read.
    */
   sourceSummary: string;
   /** The review state of every stage with reviews (`useChangeOrderReviews`). */

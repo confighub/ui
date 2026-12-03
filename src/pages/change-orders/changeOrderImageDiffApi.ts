@@ -8,7 +8,7 @@
  * The same `GET /api/unit_diff` as the generated `searchUnitDiff`, without its
  * `Unit` tag. That tag makes every Unit write (a patch, an upload, an invoke)
  * refetch every cached diff, and the ChangeOrders list caches one diff over a
- * whole base Space per row it has shown. A ChangeOrder's own Revisions do not
+ * ChangeOrder's Origins per row it has shown. A ChangeOrder's own Revisions do not
  * change once made, so nothing needs to invalidate this read.
  *
  * And the reads a ChangeOrder that does not exist yet needs: the change it would carry,
@@ -33,7 +33,8 @@ import { fetchAllPages, inParallel, MAX_PARALLEL_CHUNKS } from '@/hooks/chunkedQ
 import { SOURCE_REVISION_LIMIT } from '../x/apps/change-order/useFanOutSource';
 
 export interface ChangeOrderImageDiffArgs {
-  baseSpaceId: string;
+  /** The ChangeOrder's Origins, sorted so one ChangeOrder is one cache entry. */
+  originSpaceIds: string[];
   changeOrderId: string;
 }
 
@@ -44,7 +45,7 @@ export interface ChangeOrderUnitDiffArgs {
 
 export interface FanOutSourceDiffArgs {
   changeOrderId: string;
-  /** The source Units: the ones the ChangeOrder's Tags mark outside its scope. */
+  /** The source Units: the ones the ChangeOrder's Tags mark in its Origins. */
   unitIds: string[];
 }
 
@@ -165,10 +166,11 @@ const changeOrderImageDiffApi = confighubApi.injectEndpoints({
       keepUnusedDataFor: 30,
     }),
     getChangeOrderSourceDiff: build.query<SearchUnitDiffApiResponse, ChangeOrderImageDiffArgs>({
-      query: ({ baseSpaceId, changeOrderId }) => changeOrderDiffQuery(`SpaceID = '${baseSpaceId}'`, changeOrderId),
+      query: ({ originSpaceIds, changeOrderId }) =>
+        changeOrderDiffQuery(`SpaceID IN (${originSpaceIds.map((id) => `'${id}'`).join(', ')})`, changeOrderId),
     }),
-    // A fan-out ChangeOrder's change is made in source Units outside its own Space, where the read above
-    // sees nothing. The same diff, over the Units its Tags mark.
+    // A fan-out ChangeOrder's change is made in source Units of its Origins, where the read above sees every
+    // other Unit too. The same diff, over the Units its Tags mark.
     getFanOutSourceDiff: build.query<SearchUnitDiffApiResponse, FanOutSourceDiffArgs>({
       query: ({ changeOrderId, unitIds }) => changeOrderDiffQuery(unitIdsWhere(unitIds), changeOrderId),
     }),

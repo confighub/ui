@@ -307,7 +307,7 @@ test('a Space labelled Stage=none with a release Target: the card offers Release
   const spaces = spacesWith({ Tier: 'prod', Stage: 'None' });
   const r = row({ released: [DEV], prodLabels: { Tier: 'prod', Stage: 'None' }, inScope: [BASE, DEV, PROD] });
   const prod = r.stages.find((s) => s.stageId === 'prod');
-  expect(stageReleaseSpaceIds(prod?.spaceIds ?? [], undefined, releaseTargetOfSpaces(spaces))).toEqual([PROD]);
+  expect(stageReleaseSpaceIds(prod?.spaceIds ?? [], [], releaseTargetOfSpaces(spaces))).toEqual([PROD]);
 });
 
 test('the card and the rail agree on which stages have a Release, Space by Space', () => {
@@ -315,12 +315,12 @@ test('the card and the rail agree on which stages have a Release, Space by Space
     const spaces = spacesWith(prodLabels);
     const r = row({ released: [DEV], prodLabels, inScope: [BASE, DEV, PROD] });
     for (const stage of r.stages) {
-      const card = stageReleaseSpaceIds(stage.spaceIds, undefined, releaseTargetOfSpaces(spaces));
+      const card = stageReleaseSpaceIds(stage.spaceIds, [], releaseTargetOfSpaces(spaces));
       expect(card.length > 0, stage.stageId).toBe(stage.hasReleaseTargets);
     }
   }
 });
 
-test('the Space the promotion passes over is never released, by the card or the rail', () => {
-  expect(stageReleaseSpaceIds([PROD], PROD, releaseTargetOfSpaces(spacesWith()))).toEqual([]);
+test('the Spaces the promotion passes over are never released, by the card or the rail', () => {
+  expect(stageReleaseSpaceIds([PROD], [PROD], releaseTargetOfSpaces(spacesWith()))).toEqual([]);
 });

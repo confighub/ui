@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * The parts of a detail page's summary card: the card itself, a state chip, and
- * the term/value facts beneath the title. Shared by the ChangeOrder and
+ * The parts of a detail page's summary card: the card itself, its title, a state
+ * chip, and the term/value facts beneath the title. Shared by the ChangeOrder and
  * ChangeSet pages.
  */
 
-import type { ReactNode } from 'react';
+import { forwardRef, type ReactNode } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 
 import Box from '@mui/material/Box';
@@ -18,6 +18,7 @@ import { clockTime, shortDate, utcTime, zoneName } from '../changeOrderHistory';
 import {
   changeOrderBorder,
   changeOrderCardTokens,
+  changeOrderFontMono,
   changeOrderInk,
   changeOrderShape,
   changeOrderSurface,
@@ -47,6 +48,54 @@ export function SummaryCard({ label, children }: { label: string; children: Reac
     </Box>
   );
 }
+
+/**
+ * The title of a detail page: the entity's path, `space/slug`. The Space it resides in is
+ * part of its name, as a directory is part of a file's, and links to the Space; it says
+ * nothing else about the entity.
+ */
+export const SummaryTitle = forwardRef<
+  HTMLHeadingElement,
+  { slug: string; space?: { spaceId?: string; slug?: string }; testId?: string; focusable?: boolean }
+>(function SummaryTitle({ slug, space, testId, focusable = false }, ref) {
+  return (
+    <Box
+      component="h1"
+      ref={ref}
+      {...(focusable ? { tabIndex: -1 } : {})}
+      {...(testId === undefined ? {} : { 'data-testid': testId })}
+      sx={{
+        outline: 'none',
+        fontSize: changeOrderType.size.display,
+        lineHeight: changeOrderType.lineHeight.tight,
+        fontWeight: changeOrderType.weight.strong,
+        fontFamily: changeOrderFontMono,
+        letterSpacing: '-0.015em',
+        margin: 0,
+        color: changeOrderInk.default,
+        overflowWrap: 'anywhere',
+      }}
+    >
+      {space?.slug !== undefined && space.slug !== '' ? (
+        <Box component="span" data-testid="summary-title-space" sx={{ color: changeOrderInk.muted, fontWeight: changeOrderType.weight.regular }}>
+          {space.spaceId !== undefined ? (
+            <Box
+              component={RouterLink}
+              to={`/spaces/${space.spaceId}`}
+              sx={{ color: 'inherit', textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}
+            >
+              {space.slug}
+            </Box>
+          ) : (
+            space.slug
+          )}
+          /
+        </Box>
+      ) : null}
+      {slug}
+    </Box>
+  );
+});
 
 export function StateChip({ label, tone }: { label: string; tone: string }) {
   return (
