@@ -20,6 +20,7 @@ import {
   failureTotals,
   groupCounts,
   honoredExceptionPaths,
+  intentOfKey,
   isTemporaryException,
   notEvaluatedReason,
   resourcesToExcept,
@@ -269,6 +270,20 @@ test.describe('results', () => {
     // A rule named otherwise reads its first clause as its own, as before.
     expect(exceptionAnnotationPath(where, 'renamed')).toBe(`${prefix}workload-runs-nonroot`);
     expect(honoredExceptionPaths(`${prefix}only IS NULL`, 'only')).toEqual([]);
+  });
+
+  test('an intent the rule honors is never its own exception, and is told apart', () => {
+    const prefix = 'metadata.annotations.exceptions~1guardrails~1confighub~1com/';
+    const intent = 'metadata.annotations.intent~1guardrails~1confighub~1com/minimize-cost';
+    const where = `ConfigHub.ResourceType IN ('apps/v1/Deployment') AND ${intent} IS NULL AND ${prefix}requests IS NULL`;
+    expect(exceptionAnnotationPath(where, 'renamed')).toBe(`${prefix}requests`);
+    expect(honoredExceptionPaths(where, 'requests')).toEqual([intent]);
+    expect(intentOfKey(annotationKeyOfPath(intent))).toBe('minimize-cost');
+    expect(intentOfKey('exceptions.guardrails.confighub.com/requests')).toBeUndefined();
+    // An opt-in intent, IS NOT NULL, skips nothing.
+    expect(
+      honoredExceptionPaths(`${prefix}coverage IS NULL AND ${intent} IS NOT NULL`, 'coverage'),
+    ).toEqual([]);
   });
 });
 

@@ -99,7 +99,8 @@ test.describe('the Validation page', () => {
             Annotations: { Priority: 'High', Controls: 'CH-0340,CH-0341,CH-0342' },
             WhereResource:
               `metadata.annotations.exceptions~1guardrails~1confighub~1com/${ruleSlug} IS NULL AND ` +
-              `metadata.annotations.exceptions~1guardrails~1confighub~1com/${honoredRule} IS NULL`,
+              `metadata.annotations.exceptions~1guardrails~1confighub~1com/${honoredRule} IS NULL AND ` +
+              `metadata.annotations.intent~1guardrails~1confighub~1com/minimize-cost IS NULL`,
           },
         }),
         'trigger',
@@ -533,12 +534,48 @@ test.describe('the Validation page', () => {
     );
 
     await page.goto(`/validation/${triggerId}`);
-    const honored = page.getByTestId('validation-honored-exceptions');
+    const honored = page
+      .getByTestId('validation-honored-exceptions')
+      .filter({ hasText: 'excepted from' });
     await expect(honored).toContainText(honoredRule, { timeout: 20000 });
     await expect(honored).toContainText('Runs as root by design');
     await expect(honored).toContainText('default/api');
     // Removed on that rule's page, not this one.
     await expect(honored.getByRole('button', { name: 'Remove…' })).toHaveCount(0);
+  });
+
+  test('lists the resources declaring an intent the Trigger honors, which only the intent removes', async ({
+    page,
+  }) => {
+    const cheap = deployment.replace(
+      'name: web\n  namespace',
+      'name: cheap\n  annotations:\n    intent.guardrails.confighub.com/minimize-cost: One replica in dev\n  namespace',
+    );
+    const { Unit } = await body<{ Unit: { UnitID: string } }>(
+      await hubApi.post(`/api/space/${appSpaceId}/unit`, {
+        data: { Slug: 'cheap', ToolchainType: 'Kubernetes/YAML' },
+      }),
+      'unit',
+    );
+    await body(
+      await hubApi.put(`/api/space/${appSpaceId}/unit/${Unit.UnitID}/data`, { data: cheap }),
+      'unit data',
+    );
+
+    await page.goto(`/validation/${triggerId}`);
+    const declared = page
+      .getByTestId('validation-honored-exceptions')
+      .filter({ hasText: 'declaring the intent' });
+    await expect(declared).toContainText('minimize-cost', { timeout: 20000 });
+    await expect(declared).toContainText('One replica in dev');
+    await expect(declared).toContainText('default/cheap');
+
+    // On the Unit's page the intent is named as one, and not removable as one Trigger's exception.
+    await page.goto(`/units/${appSpaceId}/${Unit.UnitID}`);
+    const lasting = page.getByTestId('unit-lasting-exceptions');
+    await expect(lasting).toContainText('intent minimize-cost', { timeout: 20000 });
+    await expect(lasting).toContainText('Declared intent');
+    await expect(lasting.getByRole('button', { name: 'Remove…' })).toHaveCount(0);
   });
 
   test('a Unit with nothing for a rule to check is not counted, nor shown as not evaluated', async ({

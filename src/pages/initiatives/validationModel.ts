@@ -450,7 +450,9 @@ export const exceptionAnnotationPath = (
   whereResource?: string,
   triggerSlug?: string,
 ): string | undefined => {
-  const paths = exceptionAnnotationPaths(whereResource);
+  const paths = exceptionAnnotationPaths(whereResource).filter(
+    (path) => !intentOfKey(annotationKeyOfPath(path)),
+  );
   return (
     paths.find(
       (path) => !!triggerSlug && annotationKeyOfPath(path).endsWith(`/${triggerSlug}`),
@@ -461,7 +463,7 @@ export const exceptionAnnotationPath = (
 /**
  * The annotations of other rules a Trigger's WhereResource also skips resources by: a rule that
  * overlaps another honors its exceptions, so a resource excepted from that rule is not failed
- * by this one either.
+ * by this one either. They include the intents it honors, which intentOfKey tells apart.
  */
 export const honoredExceptionPaths = (
   whereResource?: string,
@@ -470,6 +472,16 @@ export const honoredExceptionPaths = (
   const own = exceptionAnnotationPath(whereResource, triggerSlug);
   return exceptionAnnotationPaths(whereResource).filter((path) => path !== own);
 };
+
+/** The annotation a resource declares an intent by, such as minimize-cost: the SDK's guardrails
+ * IntentAnnotationPrefix. A rule honoring an intent skips the resources declaring it. */
+export const INTENT_ANNOTATION_PREFIX = 'intent.guardrails.confighub.com/';
+
+/** The intent an annotation key declares, or undefined when it declares none. */
+export const intentOfKey = (key: string): string | undefined =>
+  key.startsWith(INTENT_ANNOTATION_PREFIX)
+    ? key.slice(INTENT_ANNOTATION_PREFIX.length)
+    : undefined;
 
 /** The annotation key an exception path names, with its escaped dots restored. */
 export const annotationKeyOfPath = (path: string): string =>

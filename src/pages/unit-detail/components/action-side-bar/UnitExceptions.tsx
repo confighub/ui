@@ -11,6 +11,7 @@ import {
   annotationKeyOfPath,
   exceptionAnnotationPath,
   honoredExceptionPaths,
+  intentOfKey,
   isTemporaryException,
 } from '@/pages/initiatives/validationModel';
 import { getApiErrorMessage } from '@/utility/error-functions';
@@ -36,7 +37,8 @@ import Typography from '@mui/material/Typography';
 interface UnitException {
   /** The Trigger whose own exception it is, or that honors it when the owner is not selected. */
   trigger: TriggerRead;
-  /** The rule the annotation names, when no Trigger selected for the Unit is its own. */
+  /** The rule the annotation names, or the intent it declares, when no Trigger selected for the
+   * Unit is its own. */
   honoredRule?: string;
   annotationKey: string;
   type: string;
@@ -44,6 +46,10 @@ interface UnitException {
   reason: string;
   /** Whether the exception is the resource's only annotation. */
   onlyAnnotation: boolean;
+  /** The intent the annotation declares, when it is an intent rather than an exception. Removing
+   * it would turn every rule honoring the intent back on for the resource, and take it out of the
+   * rules it opts into, so it is not removed here as one Trigger's exception. */
+  intent?: string;
 }
 
 interface UnitExceptionsProps {
@@ -110,12 +116,17 @@ export const UnitExceptions = ({
         if (!match) continue;
         out.push({
           trigger: match.trigger,
-          honoredRule: match.own ? undefined : key.slice(key.lastIndexOf('/') + 1),
+          honoredRule: match.own
+            ? undefined
+            : intentOfKey(key)
+              ? `intent ${intentOfKey(key)}`
+              : key.slice(key.lastIndexOf('/') + 1),
           annotationKey: key,
           type: r.ResourceType,
           name: r.ResourceName,
           reason: typeof value === 'string' ? value : '',
           onlyAnnotation: Object.keys(annotations).length === 1,
+          intent: intentOfKey(key),
         });
       }
     }
@@ -249,9 +260,15 @@ const ExceptionRows = ({
           </TableCell>
           <TableCell>{e.reason || '(no reason given)'}</TableCell>
           <TableCell align='right'>
-            <Button size='small' sx={{ textTransform: 'none' }} onClick={() => onRemove(e)}>
-              Remove…
-            </Button>
+            {e.intent ? (
+              <Typography variant='caption' color='text.secondary'>
+                Declared intent
+              </Typography>
+            ) : (
+              <Button size='small' sx={{ textTransform: 'none' }} onClick={() => onRemove(e)}>
+                Remove…
+              </Button>
+            )}
           </TableCell>
         </TableRow>
       ))}

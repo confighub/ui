@@ -18,7 +18,7 @@ import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
 
 import { spaceLink, unitLink } from '../validationLinks';
-import { annotationKeyOfPath, isTemporaryException } from '../validationModel';
+import { annotationKeyOfPath, intentOfKey, isTemporaryException } from '../validationModel';
 
 /** A resource excepted from the Trigger, as the panel lists it. */
 export interface ExceptedResource {
@@ -101,11 +101,21 @@ export const PolicyExceptions = ({
       </ExceptionState>
       {honoredPaths.map((path) => {
         const honoredKey = annotationKeyOfPath(path);
+        const intent = intentOfKey(honoredKey);
         return (
           <Box key={path} sx={{ mt: 2 }} data-testid='validation-honored-exceptions'>
             <Typography variant='body2' color='text.secondary' sx={{ mb: 1 }}>
-              It also skips the resources excepted from <code>{ruleOfKey(honoredKey)}</code>,
-              annotated <code>{honoredKey}</code>.
+              {intent ? (
+                <>
+                  It also skips the resources declaring the intent <code>{intent}</code>,
+                  annotated <code>{honoredKey}</code>.
+                </>
+              ) : (
+                <>
+                  It also skips the resources excepted from{' '}
+                  <code>{ruleOfKey(honoredKey)}</code>, annotated <code>{honoredKey}</code>.
+                </>
+              )}
             </Typography>
             <ExceptionTable annotationPath={path} />
           </Box>
