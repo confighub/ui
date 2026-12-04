@@ -3,10 +3,11 @@
 
 /**
  * Whether a client is connected to a Channel, from its lease. A client claims the
- * Channel and then polls it; each poll stamps LastSeenAt and renews the lease. A
- * lease whose LastSeenAt is older than its TTL has expired even while Condition
- * still says Claimed, until the next claim or a release clears it: that is a
- * client that went away without releasing, which is worth telling apart.
+ * Channel and then polls it; each poll stamps LastSeenAt and renews the lease. The
+ * server derives Condition from the lease when the Channel is read: Lapsed is a
+ * client that went away without releasing, which is worth telling apart. A Channel
+ * read as Claimed lapses here too once its TTL passes with no poll, since the page
+ * keeps the Channel it read until it reads it again.
  */
 
 import type { ChannelRead } from '@confighub/rtk-query';
@@ -31,6 +32,7 @@ const GRACE_MS = 10_000;
 export function connectionOf(channel: ChannelRead, now: number): Connection {
   const lastSeen = timeOf(channel.LastSeenAt);
   if (lastSeen === undefined) return 'never';
+  if (channel.Condition === 'Lapsed') return 'lapsed';
   if (channel.Condition !== 'Claimed') return 'disconnected';
   const ttlMs = (channel.ClaimTTLSeconds ?? 60) * 1000;
   return now - lastSeen <= ttlMs + GRACE_MS ? 'connected' : 'lapsed';

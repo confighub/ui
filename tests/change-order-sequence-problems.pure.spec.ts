@@ -4,14 +4,14 @@
 /**
  * THE ISSUES UNDER THE PROMOTION STAGES SAY WHAT THEY BLOCK, AS THE SERVER DOES.
  *
- * The server never promotes past a Stage that selects no Space: every later Stage fails its
- * promoted gate. So the first empty Stage holds every Stage after it that has Spaces; when it is
- * the first Stage, nothing can be promoted. An empty last Stage holds nothing, and no workflow
- * blocks nothing (the server promotes into the ChangeOrder's own scope, with no gates), so then no
- * more is said. The sentence names Stages as the list does: `Stage "prod"`.
+ * The server passes over a Stage that selects no Space, so an empty Stage is reported only when
+ * no Stage selects a Space, and then nothing can be promoted. No workflow blocks nothing (the
+ * server promotes into the ChangeOrder's own scope, with no gates). The sentence names Stages as
+ * the list does: `Stage "prod"`.
  */
 import { expect, test } from '@playwright/test';
 
+import { buildChangeOrderSequence, previousStageOf } from '../src/pages/x/apps/change-order/changeOrderStages';
 import {
   describeSequenceProblem,
   sequenceProblemsBlock,
@@ -21,28 +21,36 @@ import type { ChangeOrderSequenceProblem } from '../src/pages/x/apps/change-orde
 
 const empty = (...names: string[]): ChangeOrderSequenceProblem[] =>
   names.map((stageName) => ({ kind: 'stage-selects-nothing', stageName }));
-const STAGES = ['dev', 'staging', 'prod'];
-const FOUR = ['dev', 'staging', 'qa', 'prod'];
 
-test('the first Stage selects no Space: nothing can be promoted', () => {
-  expect(sequenceProblemsBlock(empty('dev'), STAGES)).toBe(sequenceProblemsCopy.blocksAll);
-  expect(sequenceProblemsBlock(empty('dev', 'staging', 'prod'), STAGES)).toBe(sequenceProblemsCopy.blocksAll);
-  expect(sequenceProblemsBlock(empty('dev', 'qa'), FOUR)).toBe(sequenceProblemsCopy.blocksAll);
+const space = (id: string) => ({ Space: { SpaceID: id } }) as Parameters<typeof buildChangeOrderSequence>[1][string][number];
+const workflow = { Stages: [{ Name: 'dev' }, { Name: 'staging' }, { Name: 'prod' }] } as Parameters<typeof buildChangeOrderSequence>[0];
+
+test('no Stage selects a Space: every Stage is reported, and nothing can be promoted', () => {
+  const sequence = buildChangeOrderSequence(workflow, {}, ['base']);
+  expect(sequence.problems).toEqual(empty('dev', 'staging', 'prod'));
+  expect(sequenceProblemsBlock(sequence.problems)).toBe(sequenceProblemsCopy.blocksAll);
 });
 
-test('an empty Stage holds every later Stage that has Spaces', () => {
-  expect(sequenceProblemsBlock(empty('staging'), STAGES)).toBe('Stage "prod" cannot be promoted.');
-  expect(sequenceProblemsBlock(empty('staging'), FOUR)).toBe('Stage "qa" and Stage "prod" cannot be promoted.');
-  expect(sequenceProblemsBlock(empty('staging', 'qa'), FOUR)).toBe('Stage "prod" cannot be promoted.');
-  expect(sequenceProblemsBlock(empty('staging'), ['dev', 'staging', 'qa', 'uat', 'prod'])).toBe(
-    'Stage "qa", Stage "uat" and Stage "prod" cannot be promoted.',
-  );
+test('a Stage that selects no Space beside one that does is passed over, not reported', () => {
+  const sequence = buildChangeOrderSequence(workflow, { prod: [space('prod-1')] }, ['base']);
+  expect(sequence.problems).toEqual([]);
+  expect(sequenceProblemsBlock(sequence.problems)).toBeUndefined();
+  const prod = sequence.stages.find((stage) => stage.id === 'prod');
+  // Every Stage before it is passed over, so it is entered from the Origins, as the first is.
+  expect(prod?.isFirst).toBe(true);
 });
 
-test('an empty last Stage, and no workflow, block nothing: no more is said', () => {
-  expect(sequenceProblemsBlock(empty('prod'), STAGES)).toBeUndefined();
-  expect(sequenceProblemsBlock(empty('qa', 'prod'), FOUR)).toBeUndefined();
-  expect(sequenceProblemsBlock([{ kind: 'no-workflow' }], [])).toBeUndefined();
+test('the Stage after one that selects no Space is entered from the Stage with Spaces before it', () => {
+  const sequence = buildChangeOrderSequence(workflow, { dev: [space('dev-1')], prod: [space('prod-1')] }, ['base']);
+  expect(sequence.problems).toEqual([]);
+  const prod = sequence.stages.find((stage) => stage.id === 'prod');
+  expect(prod?.previousStageId).toBe('dev');
+  expect(prod?.isFirst).toBe(false);
+  expect(prod === undefined ? undefined : previousStageOf(sequence, prod)?.id).toBe('dev');
+});
+
+test('no workflow blocks nothing', () => {
+  expect(sequenceProblemsBlock([{ kind: 'no-workflow' }])).toBeUndefined();
 });
 
 test('the list and the sentence name a Stage the same way', () => {

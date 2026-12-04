@@ -172,7 +172,7 @@ export const stageCardCopy = {
   body: {
     source: 'The change was made here.',
     invocationSource: 'Runs in each stage on promote.',
-    noSpaces: 'Its selector matches no Space.',
+    noSpaces: 'No Space of this stage is in the ChangeOrder, so promotion skips it.',
     promotedNoTargets: (stage: string) => `No Space of ${stage} has a Target.`,
     inProgress: 'Promote again to finish.',
     progressUnknown: changeOrderCopy.progressUnavailableDetail,

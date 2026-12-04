@@ -1874,7 +1874,7 @@ export default function ChangeOrdersPage() {
                 }
               />
             )}
-            <SequenceProblems problems={detail.sequence.problems} stageNames={heroStageNames} />
+            <SequenceProblems problems={detail.sequence.problems} />
           </Box>
 
           {/* The open step slides when it changes: after an action moves the page on, or a rail click. */}

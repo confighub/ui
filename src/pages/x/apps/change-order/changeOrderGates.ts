@@ -204,8 +204,17 @@ export function buildGatesForStage(context: ChangeOrderGateContext): ChangeOrder
   if (stage.isSource) return [];
   if (stage.previousStageId === null) return [];
   if (stage.isFirst) {
+    if (context.originsReached !== true) {
+      // The change is in no Space before it is promoted. The workflow's own first stage cannot
+      // declare prerequisites then (creating the ChangeOrder refuses it), but a later one entered
+      // because every stage before it is passed over can, and the server refuses it
+      // (`PreviousStageEmpty`): its prerequisites have no Space to be evaluated over.
+      if (stage.index > 1 && stage.prerequisites.length > 0) {
+        return [{ ...noEarlierStageGate(context), prerequisite: PROMOTED_PREREQUISITE }];
+      }
+      return [];
+    }
     // The Origins hold the change by definition, so only the declared prerequisites are gates.
-    if (context.originsReached !== true) return [];
     return stage.prerequisites.map((name) => ({ ...evaluatePrerequisite(name, context), prerequisite: name }));
   }
 
@@ -213,6 +222,21 @@ export function buildGatesForStage(context: ChangeOrderGateContext): ChangeOrder
     { ...promotedGate(context), prerequisite: PROMOTED_PREREQUISITE },
     ...stage.prerequisites.map((name) => ({ ...evaluatePrerequisite(name, context), prerequisite: name })),
   ];
+}
+
+/**
+ * A later stage that a change in no Space yet would enter with every stage
+ * before it passed over: the server refuses it, under `Promoted`, since its
+ * prerequisites have no Space to be evaluated over.
+ */
+function noEarlierStageGate(context: ChangeOrderGateContext): ChangeOrderGate {
+  return {
+    id: changeOrderCopy.gateNames.promoted,
+    name: changeOrderCopy.gateNames.promoted,
+    ok: false,
+    evaluated: true,
+    reason: changeOrderCopy.gateReasons.cubNoEarlierStageSelectsASpace(context.stage.id, context.changeOrderSlug),
+  };
 }
 
 /**
@@ -367,13 +391,12 @@ function unrecognisedPrerequisiteGate(stageId: string, name: string): ChangeOrde
  * TAKEN the change being promoted.
  *
  * Two checks, because `cub` makes two, and both run whatever the stage
- * declares. `validateStageEntryGates` first refuses a previous stage nobody is
- * in — "unable to promote to stage '%s', its previous stage '%s' selects no
- * Space" — and then runs the taken-the-change check `evaluatePrerequisites`
- * opens with for EVERY Space of it, unconditionally, before the switch over the
- * stage's own
- * prerequisites: "a Stage cannot be entered from a Stage the change has not
- * reached. The prerequisites are checks on top of that."
+ * declares. The server runs the taken-the-change check `evaluatePrerequisites`
+ * opens with for EVERY Space of the previous stage, unconditionally, before the
+ * switch over the stage's own prerequisites: "a Stage cannot be entered from a
+ * Stage the change has not reached. The prerequisites are checks on top of
+ * that." The previous stage is the nearest one that selects a Space
+ * (`previousStageOf`), so it is never empty.
  *
  * So a stage declaring no prerequisites at all is still held until the change
  * has actually arrived in the stage ahead of it. Checking only that the
@@ -384,16 +407,6 @@ function promotedGate(context: ChangeOrderGateContext): ChangeOrderGate {
   const { stage, previousStageSpaces, progress, changeOrderSlug } = context;
   // Guaranteed non-null: buildGatesForStage returns early otherwise.
   const previousStageId = stage.previousStageId as string;
-
-  if (previousStageSpaces.length === 0) {
-    return {
-      id: changeOrderCopy.gateNames.promoted,
-      name: changeOrderCopy.gateNames.promoted,
-      ok: false,
-      evaluated: true,
-      reason: changeOrderCopy.gateReasons.cubPreviousStageSelectsNothing(stage.id, previousStageId),
-    };
-  }
 
   // Where the ChangeOrder has got to is the whole of what this check reads, so
   // without it there is no honest verdict to give: claiming the change has not

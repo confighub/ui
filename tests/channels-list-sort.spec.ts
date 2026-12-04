@@ -22,9 +22,9 @@ const commands = (...names: string[]) => Object.fromEntries(names.map((name) => 
 function channels() {
   return [
     { id: 'd0000000-0000-4000-8000-000000000001', slug: 'zeta-never', commands: commands('a') },
-    { id: 'd0000000-0000-4000-8000-000000000002', slug: 'alpha-connected', claimed: true, lastSeen: minutesAgo(0), commands: commands('a', 'b', 'c') },
+    { id: 'd0000000-0000-4000-8000-000000000002', slug: 'alpha-connected', condition: 'Claimed', lastSeen: minutesAgo(0), commands: commands('a', 'b', 'c') },
     { id: 'd0000000-0000-4000-8000-000000000003', slug: 'mid-disconnected', lastSeen: minutesAgo(30), commands: {} },
-    { id: 'd0000000-0000-4000-8000-000000000004', slug: 'beta-lapsed', claimed: true, lastSeen: minutesAgo(90), commands: commands('a', 'b') },
+    { id: 'd0000000-0000-4000-8000-000000000004', slug: 'beta-lapsed', condition: 'Lapsed', lastSeen: minutesAgo(90), commands: commands('a', 'b') },
   ].map((c) => ({
     Channel: {
       ChannelID: c.id,
@@ -33,7 +33,7 @@ function channels() {
       SpaceSlug: SPACE.slug,
       Slug: c.slug,
       DisplayName: c.slug,
-      ...(c.claimed ? { Condition: 'Claimed', ClaimTTLSeconds: 60 } : {}),
+      ...(c.condition ? { Condition: c.condition, ClaimTTLSeconds: 60 } : {}),
       ...(c.lastSeen ? { LastSeenAt: c.lastSeen } : {}),
       Commands: c.commands,
     },

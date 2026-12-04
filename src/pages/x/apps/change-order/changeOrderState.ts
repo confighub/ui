@@ -26,7 +26,7 @@ import {
   tallyGates,
 } from './changeOrderGates';
 import type { ChangeOrderGateSpaceInput } from './changeOrderGates';
-import { promotableStages } from './changeOrderStages';
+import { promotableStages, stagesWithSpaces } from './changeOrderStages';
 import type {
   CarryingRelease,
   ChangeOrderGate,
@@ -429,7 +429,8 @@ export interface ChangeOrderCompletionInput {
 export function finalStageGates(input: ChangeOrderCompletionInput): ChangeOrderGate[] | null {
   const { workflow, sequence, progress, gateSpaceInput, componentName, changeOrderSlug } = input;
 
-  const promotable = promotableStages(sequence);
+  // Final reads the last stage that selects a Space, as the server's does: one after it is passed over.
+  const promotable = stagesWithSpaces(sequence);
   const lastStage = promotable[promotable.length - 1];
   if (lastStage === undefined) return null;
 
@@ -490,6 +491,7 @@ export function nextStageIndexFromChangeOrderStage(
   const promotable = promotableStages(sequence);
   const reached = stage === undefined || stage === '' ? -1 : promotable.findIndex((s) => s.id === stage);
   if ((stage ?? '') !== '' && reached === -1) return -1;
-  const next = promotable[reached + 1];
+  // A stage that selects no Space is passed over: it is never the next step.
+  const next = promotable.slice(reached + 1).find((s) => s.spaceIds.length > 0);
   return next === undefined ? -1 : sequence.stages.indexOf(next);
 }

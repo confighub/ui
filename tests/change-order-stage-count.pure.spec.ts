@@ -133,10 +133,10 @@ test.describe('every step of the path is in the total', () => {
     const sequence = sequenceOf(wf, { dev: [], prod: ['prod-1'] });
     const states = statesOf(sequence, { resolved: [] });
 
-    // The stage IS in the sequence — an unmatched selector is a problem note,
-    // not a missing entry — and the rail draws it, so it is in the total.
+    // The stage IS in the sequence, and the rail draws it, so it is in the total. It
+    // is not a problem: promotion passes over it, as the server's does.
     expect(promotableStages(sequence)).toHaveLength(2);
-    expect(sequence.problems).toContainEqual({ kind: 'stage-selects-nothing', stageName: 'dev' });
+    expect(sequence.problems).toEqual([]);
 
     // base, dev, prod and Complete. The empty dev is behind the next stage.
     expect(nextStageId(states)).toBe('prod');

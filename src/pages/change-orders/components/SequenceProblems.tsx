@@ -10,8 +10,6 @@ import { describeSequenceProblem, sequenceProblemsBlock, sequenceProblemsCopy } 
 
 export interface SequenceProblemsProps {
   problems: readonly ChangeOrderSequenceProblem[];
-  /** The workflow's Stages by name, in order, the source left out: for what the problems hold. */
-  stageNames: readonly string[];
 }
 
 /**
@@ -19,9 +17,9 @@ export interface SequenceProblemsProps {
  * (`StageBoxParts`' error tone): a title that counts them, what they block, then one line each.
  * Renders nothing when there are none.
  */
-export function SequenceProblems({ problems, stageNames }: SequenceProblemsProps) {
+export function SequenceProblems({ problems }: SequenceProblemsProps) {
   if (problems.length === 0) return null;
-  const blocks = sequenceProblemsBlock(problems, stageNames);
+  const blocks = sequenceProblemsBlock(problems);
   return (
     <Box
       component="section"

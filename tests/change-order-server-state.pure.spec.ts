@@ -274,15 +274,16 @@ test.describe('Complete is never inferred against the server', () => {
 });
 
 test.describe('"needs a Release" only for a Release: other holds read Held', () => {
-  test('a stage after one that selects no Space is held, and the Blocker names the empty stage', () => {
+  test('a stage after one that selects no Space is entered from the stage before that', () => {
     const row = rowFor({
       stages: ['dev', 'staging', 'prod'],
       members: { dev: [DEV], prod: [PROD] },
       order: { resolvedSpaceIds: [BASE, DEV], releasedSpaceIds: [DEV], stage: 'dev', state: 'InProgress' },
     });
+    // The server passes over staging: prod's gate reads dev, which has the change.
     expect(row.nextStageId).toBe('prod');
-    expect(row.state).toBe('held');
-    expect(row.blocker).toMatch(/'staging' selects no Space/);
+    expect(row.state).toBe('ready');
+    expect(row.blocker ?? '').not.toMatch(/staging/);
   });
 
   test('a custom prerequisite on the next stage holds it, not a missing Release', () => {

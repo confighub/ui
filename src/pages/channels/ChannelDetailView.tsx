@@ -182,7 +182,7 @@ export function ChannelDetailView({ channel, now }: { channel: ChannelRead; now:
                 </Box>
               </Fact>
               <Fact term='Lease' icon={TimerOutlinedIcon}>
-                {channel.Condition === 'Claimed' ? 'Claimed' : 'Not claimed'}
+                {channel.Condition === 'Claimed' ? 'Claimed' : channel.Condition === 'Lapsed' ? 'Lapsed' : 'Not claimed'}
                 <Box component='span' sx={{ color: T.ink3 }}>
                   {` · ${channel.ClaimTTLSeconds ?? 60}s TTL`}
                 </Box>

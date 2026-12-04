@@ -6,8 +6,12 @@
  *
  * ARRAY POSITION IS THE SEQUENCE: the stages are ordered between one another
  * and unordered within one, so there is no cycle or unreachability to detect.
- * A stage whose selector resolves to nothing shows up as
- * `stage-selects-nothing` rather than as a silently empty lane.
+ *
+ * A stage that selects no Space in the ChangeOrder's scope is passed over, as the
+ * server's promotion passes over it: it holds nothing, and the stage after it is
+ * entered from the stage with Spaces before it, or from the Origins. Only a
+ * sequence none of whose stages selects a Space reports `stage-selects-nothing`,
+ * since then nothing can be promoted.
  */
 
 import type { ChangeWorkflowSpec } from '@confighub/rtk-query';
@@ -76,6 +80,8 @@ export function buildChangeOrderSequence(
    * render-time throw.
    */
   const stageDefs = workflow.Stages ?? [];
+  // The name of the last stage so far that selects a Space: the next stage's predecessor.
+  let previousWithSpaces: string | null = null;
   stageDefs.forEach((stageDef, i) => {
     const resolved = stageSpaces[stageDef.Name] ?? [];
     const spaceIds: string[] = [];
@@ -84,23 +90,24 @@ export function buildChangeOrderSequence(
       if (id === undefined) continue;
       spaceIds.push(id);
     }
-    if (spaceIds.length === 0) {
-      problems.push({ kind: 'stage-selects-nothing', stageName: stageDef.Name });
-    }
     realStages.push({
       id: stageDef.Name,
-      previousStageId: i === 0 ? null : stageDefs[i - 1].Name,
+      previousStageId: previousWithSpaces ?? SOURCE_STAGE_ID,
       spaceIds,
       index: i + 1,
       isSource: false,
-      // Array position, not a name: the one fact about a stage's predecessor
-      // that no ChangeWorkflow author can write.
-      isFirst: i === 0,
+      // Whether a stage with Spaces precedes it, read off positions: the one fact
+      // about a stage's predecessor that no ChangeWorkflow author can write.
+      isFirst: previousWithSpaces === null,
       // Absent is an EMPTY gate list, never an unknown one: a stage that
       // declares no prerequisite is gated on nothing.
       prerequisites: stageDef.Prerequisites ?? [],
     });
+    if (spaceIds.length > 0) previousWithSpaces = stageDef.Name;
   });
+  if (realStages.length > 0 && realStages.every((stage) => stage.spaceIds.length === 0)) {
+    for (const stage of realStages) problems.push({ kind: 'stage-selects-nothing', stageName: stage.id });
+  }
 
   const sourceStage: ChangeOrderStage = {
     id: SOURCE_STAGE_ID,
@@ -112,10 +119,6 @@ export function buildChangeOrderSequence(
     prerequisites: [],
     ...(runsInvocation ? { runsInvocation: true } : {}),
   };
-  if (realStages.length > 0) {
-    realStages[0] = { ...realStages[0], previousStageId: SOURCE_STAGE_ID };
-  }
-
   return { stages: [sourceStage, ...realStages], problems };
 }
 
@@ -239,9 +242,15 @@ export function promotableStages(sequence: ChangeOrderSequence): ChangeOrderStag
   return sequence.stages.filter((stage) => !stage.isSource);
 }
 
+/** The stages that select a Space in scope: the ones a promotion does not pass over. */
+export function stagesWithSpaces(sequence: ChangeOrderSequence): ChangeOrderStage[] {
+  return promotableStages(sequence).filter((stage) => stage.spaceIds.length > 0);
+}
+
 /**
- * The stage immediately ahead of this one, whose Spaces every entry gate is
- * evaluated over. `undefined` for the source row, which has nothing ahead of it.
+ * The stage ahead of this one, whose Spaces every entry gate is evaluated over:
+ * the nearest earlier stage that selects a Space, or the source row when none
+ * does. `undefined` for the source row, which has nothing ahead of it.
  *
  * BY POSITION, NOT BY NAME. `stages.find((s) => s.id === stage.previousStageId)`
  * reads the same in the ordinary case and resolves to the wrong row whenever a
@@ -255,5 +264,9 @@ export function previousStageOf(
   stage: ChangeOrderStage,
 ): ChangeOrderStage | undefined {
   if (stage.index === 0) return undefined;
-  return sequence.stages[stage.index - 1];
+  // A stage that selects no Space is passed over, back to the source row.
+  for (let i = stage.index - 1; i > 0; i--) {
+    if (sequence.stages[i].spaceIds.length > 0) return sequence.stages[i];
+  }
+  return sequence.stages[0];
 }

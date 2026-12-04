@@ -312,9 +312,9 @@ export const changeOrderCopy = {
    * same thing. Do not "improve" them in isolation.
    */
   gateReasons: {
-    /** `cub`: "unable to promote to stage '%s', its previous stage '%s' selects no Space" */
-    cubPreviousStageSelectsNothing: (currentStage: string, previousStage: string) =>
-      `Stage '${previousStage}' selects no Space, so promotion to '${currentStage}' cannot be evaluated.`,
+    /** `cub`: "unable to promote to stage '%s', no stage before it selects a Space change order '%s' is headed for, ..." */
+    cubNoEarlierStageSelectsASpace: (stage: string, changeOrderSlug: string) =>
+      `No stage before '${stage}' selects a Space ChangeOrder '${changeOrderSlug}' is headed for, and the change is in no Space yet for its prerequisites to be evaluated over. Head the ChangeOrder for a Space of an earlier stage too.`,
     stagePromotedReason: (previousStage: string, count: number) =>
       `${previousStage} is the previous stage and has ${count} ${count === 1 ? 'Space' : 'Spaces'}.`,
 

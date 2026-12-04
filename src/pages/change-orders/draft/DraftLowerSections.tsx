@@ -549,7 +549,7 @@ export const DraftLowerSections = memo(function DraftLowerSections({
           />
         ) : null}
         {/* With nothing in scope every stage selects nothing; the problem under the outcome says that once. */}
-        {scope.length > 0 ? <SequenceProblems problems={sequence.problems} stageNames={sequence.stages.filter((s) => !s.isSource).map((s) => s.id)} /> : null}
+        {scope.length > 0 ? <SequenceProblems problems={sequence.problems} /> : null}
       </Box>
       <div ref={cardSlot}>{card}</div>
     </>

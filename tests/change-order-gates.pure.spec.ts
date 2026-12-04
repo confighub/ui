@@ -100,16 +100,23 @@ test('the promoted gate is not evaluated when progress is unavailable', () => {
   expect(gates[0].reason).toMatch(/progress is unavailable/i);
 });
 
-test('the promoted gate reports a previous stage that selects no Space', () => {
-  const gates = buildGatesForStage({
-    stage: stage({ prerequisites: [] }),
-    previousStageSpaces: [],
-    progress,
-    componentName: 'MyApp',
-    changeOrderSlug: 'co-1',
-  });
-  expect(gates[0].ok).toBe(false);
-  expect(gates[0].reason).toMatch(/selects no Space/);
+test('a change in no Space yet cannot enter a later stage with prerequisites when every stage before it is passed over', () => {
+  const gatesFor = (overrides: Partial<ChangeOrderStage>) =>
+    buildGatesForStage({
+      stage: stage({ previousStageId: SOURCE_STAGE_ID, isFirst: true, prerequisites: ['Released'], ...overrides }),
+      previousStageSpaces: [],
+      progress,
+      componentName: 'MyApp',
+      changeOrderSlug: 'co-1',
+      originsReached: false,
+    });
+  const refused = gatesFor({});
+  expect(refused).toHaveLength(1);
+  expect(refused[0]).toMatchObject({ prerequisite: 'Promoted', ok: false, evaluated: true });
+  expect(refused[0].reason).toMatch(/No stage before 'staging' selects a Space ChangeOrder 'co-1' is headed for/);
+  // The workflow's own first stage, and a stage with no prerequisites, have no gate.
+  expect(gatesFor({ index: 1 })).toEqual([]);
+  expect(gatesFor({ prerequisites: [] })).toEqual([]);
 });
 
 test('each declared built-in prerequisite adds exactly its own gate', () => {

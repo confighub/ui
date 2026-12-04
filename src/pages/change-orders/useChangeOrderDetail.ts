@@ -627,7 +627,7 @@ export function useChangeOrderDetail(segments: ChangeOrderRouteSegments): Change
   /*
    * The stages whose gates include one only the server evaluates, and that it
    * will plan a promotion into: not the first, which has no gates, and not one
-   * that selects no Space, which it refuses before evaluating anything. A
+   * that selects no Space, which it passes over. A
    * completed ChangeOrder is refused outright, so nothing is asked.
    */
 
@@ -638,7 +638,8 @@ export function useChangeOrderDetail(segments: ChangeOrderRouteSegments): Change
    * while the Stage still names the last stage. So that refusal is asked for, once the
    * last stage has been promoted into and until the Stage says it.
    */
-  const lastStage = workflow?.Stages?.[workflow.Stages.length - 1];
+  // The last stage that selects a Space: one after it is passed over, as the server's `lastStage` does.
+  const lastStage = [...(workflow?.Stages ?? [])].reverse().find((stage) => (stageSpaces[stage.Name]?.length ?? 0) > 0);
   const resolvedIds = order?.ResolvedSpaceIDs;
   const lastStageReached =
     lastStage !== undefined &&
