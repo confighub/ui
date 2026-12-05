@@ -52,6 +52,8 @@ export interface FieldDef {
   width: number;
   /** The value shown, grouped and sorted on. Null when the row has none. */
   value: (row: EntityRow) => AttrValue;
+  /** A fixed order of the values, worst first: sorts and groups follow it, ascending. */
+  order?: readonly string[];
 }
 
 const TEXT_OPS: readonly FieldOp[] = ['is', 'isNot', 'matches'];
@@ -459,6 +461,23 @@ const SPACE_COUNT_FIELDS: ReadonlyArray<[keyof ExtendedSpaceRead, string]> = [
   ['TotalTargetCount', 'Targets'],
 ];
 
+/**
+ * A Space's status in words, from its Units' counts: its worst condition, as the Components view and
+ * the lineage map mark it (Gated, then Unreleased changes, then Stale), or Up to date. Null when the
+ * counts were not read (a Space query asks for them only when a view shows a count or the status).
+ */
+export const SPACE_STATUS_ORDER = ['Gated', 'Unreleased changes', 'Stale', 'Up to date'] as const;
+export type SpaceStatusWord = (typeof SPACE_STATUS_ORDER)[number];
+
+export function spaceStatusLabel(es: ExtendedSpaceRead): SpaceStatusWord | null {
+  const { GatedUnitCount: gated, UnreleasedUnitCount: unreleased, UpgradableUnitCount: stale } = es;
+  if (gated === undefined && unreleased === undefined && stale === undefined) return null;
+  if ((gated ?? 0) > 0) return 'Gated';
+  if ((unreleased ?? 0) > 0) return 'Unreleased changes';
+  if ((stale ?? 0) > 0) return 'Stale';
+  return 'Up to date';
+}
+
 const SPACE_FIELDS: readonly FieldDef[] = [
   define('Space', {
     id: 'Slug',
@@ -484,6 +503,15 @@ const SPACE_FIELDS: readonly FieldDef[] = [
   }),
   define('Space', { id: 'CreatedAt', label: 'Created', type: 'time', where: 'CreatedAt' }),
   define('Space', { id: 'UpdatedAt', label: 'Updated', type: 'time', where: 'UpdatedAt' }),
+  define('Space', {
+    id: 'Status',
+    label: 'Status',
+    type: 'string',
+    category: 'computed',
+    width: 200,
+    order: SPACE_STATUS_ORDER,
+    value: (row) => spaceStatusLabel(spaceOf(row)),
+  }),
   ...SPACE_COUNT_FIELDS.map(([key, label]) =>
     define('Space', {
       id: key,
@@ -670,14 +698,9 @@ export function tokenKeys(entity: EntityKind): string[] {
 
 const DEFAULT_COLUMNS: Record<EntityKind, readonly string[]> = {
   Unit: ['Slug', 'Space', 'Target', 'ToolchainType', 'HeadRevisionNum', 'Status', 'UpdatedAt'],
-  Space: [
-    'Slug',
-    'Component',
-    'TotalUnitCount',
-    'UnreleasedUnitCount',
-    'UpgradableUnitCount',
-    'UpdatedAt',
-  ],
+  // The status sums up the Units' counts (its chip names the worst, its hover the counts), so the
+  // count columns are left to Add a column.
+  Space: ['Slug', 'Status', 'Component', 'TotalUnitCount', 'UpdatedAt'],
   Resource: [
     'ResourceName',
     'ResourceType',

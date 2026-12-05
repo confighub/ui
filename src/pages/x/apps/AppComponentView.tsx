@@ -1,6 +1,6 @@
 // Copyright (C) ConfigHub, Inc.
 // SPDX-License-Identifier: MIT
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Alert from '@mui/material/Alert';
 
 import {
@@ -27,6 +27,7 @@ import { useAppDispatch } from '@/hooks/useApp';
 import { spaceComponentSlug, useComponentSlugs } from '@/hooks/useComponentSlugs';
 import { setSelectedUnits } from '@/state/slices/selectedUnits';
 import Box from '@mui/material/Box';
+import Skeleton from '@mui/material/Skeleton';
 import Slide from '@mui/material/Slide';
 import { styled } from '@mui/material/styles';
 
@@ -40,7 +41,7 @@ import type { NodeUnitSummary } from './flow-graph/DeploymentFlowNode';
 import type { PaneUnit } from './componentTypes';
 import { componentTheme } from './componentTheme';
 import { ComponentFlowGraphSkeleton } from './ComponentFlowGraphSkeleton';
-import { ComponentSidePane } from './ComponentSidePane';
+import { ComponentSidePane, type PaneField, type PaneSummaryApi } from './ComponentSidePane';
 import type { HiddenUnitsState, PaneUnitScope } from './ComponentToolbar';
 import { usePreviewUnitUpgradeMutation } from './upgradePreviewApi';
 import type { StagedCommitPayload, StagedCommitResult } from './spec-sheet/staging/types';
@@ -142,6 +143,18 @@ interface AppComponentViewProps {
   onViewParamsChange: (patch: ViewParamsPatch) => void;
   /** Fires when a Dashboard tile is clicked — opens that Component's own graph, same as the Overview root's tiles. */
   onComponentSelect: (app: SelectedApp) => void;
+  /** Pane mode: drawn under the pane's title row (the View explorer's lineage map). */
+  paneHeader?: ReactNode;
+  /** Pane mode: pin a field as a column of the View explorer's Spaces view. */
+  onTogglePinField?: (field: PaneField) => void;
+  isPinnedField?: (field: PaneField) => boolean;
+  /** The pane's Summary tab and the top of its Configuration (pane mode only). */
+  paneSummary?: (pane: PaneSummaryApi) => ReactNode;
+  paneConfigTop?: ReactNode;
+  /** Pane mode: the host's buttons in the pane's title row. */
+  paneTitleActions?: ReactNode;
+  /** Pane mode: the host asks the pane to show a tab (the View explorer's Show in the config). */
+  paneTabFocus?: { id: string; tab: 'config'; nonce: number } | null;
 }
 
 // ============================================================================
@@ -219,7 +232,7 @@ const LoadingContainer = styled(Box)({
 // COMPONENT
 // ============================================================================
 
-export const AppComponentView = memo(({ spaces, componentSpaces, targets, graphKey, selectedDeploymentIds: controlledSelectedIds, onSelectedDeploymentIdsChange, compareDeploymentIds: controlledCompareIds, onCompareSelectionChange, initialFocusDeploymentId, initialTab, displayMode, groupParam, onViewParamsChange, onComponentSelect }: AppComponentViewProps) => {
+export const AppComponentView = memo(({ spaces, componentSpaces, targets, graphKey, selectedDeploymentIds: controlledSelectedIds, onSelectedDeploymentIdsChange, compareDeploymentIds: controlledCompareIds, onCompareSelectionChange, initialFocusDeploymentId, initialTab, displayMode, groupParam, onViewParamsChange, onComponentSelect, paneHeader, onTogglePinField, isPinnedField, paneSummary, paneConfigTop, paneTitleActions, paneTabFocus }: AppComponentViewProps) => {
   // ── State ──
   const EMPTY_SET = useMemo(() => new Set<string>(), []);
   const selectedDeploymentIds = controlledSelectedIds ?? EMPTY_SET;
@@ -242,6 +255,21 @@ export const AppComponentView = memo(({ spaces, componentSpaces, targets, graphK
   }, [compareDeploymentIds, selectedDeploymentIds]);
   const dispatch = useAppDispatch();
   const [sidePaneWidth, setSidePaneWidth] = useState(DEFAULT_SIDE_PANE_WIDTH);
+  // Pane mode: the pane fills a box the page places (the View explorer's row panel); its drawn
+  // width still picks the pane's narrow layouts. The box's size changes with the window and the
+  // explorer's rail, which React does not see, so a ResizeObserver follows it.
+  const [paneBoxWidth, setPaneBoxWidth] = useState(DEFAULT_SIDE_PANE_WIDTH);
+  const paneBoxObserver = useRef<ResizeObserver | null>(null);
+  const paneBoxRef = useCallback((el: HTMLDivElement | null) => {
+    paneBoxObserver.current?.disconnect();
+    paneBoxObserver.current = null;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const read = () => setPaneBoxWidth(Math.round(el.getBoundingClientRect().width) || DEFAULT_SIDE_PANE_WIDTH);
+    const observer = new ResizeObserver(read);
+    observer.observe(el);
+    paneBoxObserver.current = observer;
+    read();
+  }, []);
   const [isSidePaneResizing, setIsSidePaneResizing] = useState(false);
   const [focusTrigger, setFocusTrigger] = useState<{ deploymentId: string } | undefined>();
   // A status-chip peek requested opening a deployment's side pane on a specific
@@ -2002,6 +2030,20 @@ export const AppComponentView = memo(({ spaces, componentSpaces, targets, graphK
   }
 
   // ── Loading state ──
+  if (unitsLoading && displayMode === 'pane') {
+    return (
+      <>
+        {batchSubscriptions}
+        <Container data-testid='component-pane-loading' sx={{ p: 2, gap: 1.5, background: componentTheme.bgDefault }}>
+          <Skeleton variant='text' width='40%' height={28} />
+          <Skeleton variant='rounded' height={32} />
+          {Array.from({ length: 8 }, (_, i) => (
+            <Skeleton key={i} variant='text' width={`${55 + ((i * 13) % 40)}%`} />
+          ))}
+        </Container>
+      </>
+    );
+  }
   // Content-shaped graph placeholder. Only the initial load reaches here
   // (`unitsLoading` is isLoading / first-fetch, never a background refetch), so
   // the skeleton cannot flash over an already-painted graph. No side-pane
@@ -2018,6 +2060,87 @@ export const AppComponentView = memo(({ spaces, componentSpaces, targets, graphK
             </GraphArea>
           </GraphPane>
         </Container>
+      </>
+    );
+  }
+
+  const sidePane = (
+    <ComponentSidePane
+      upgradeEntries={upgradeEntries}
+      allApplyEntries={allApplyEntries}
+      variationEntries={variationEntries}
+      changeSetEntries={changeSetEntries}
+      isChangeSetLoading={isChangeSetLoading}
+      changeSetErrorByUnitId={changeSetErrorByUnitId}
+      upgradeErrorByUnitId={upgradeErrorByUnitId}
+      variationErrorByUnitId={variationErrorByUnitId}
+      onCloseChangeSet={handleCloseChangeSet}
+      onOpenChangeSet={handleOpenChangeSet}
+      deployments={deployments}
+      targets={targets}
+      unitsByDeployment={unitsByDeployment}
+      unitScope={unitScope}
+      onUnitScopeChange={setUnitScope}
+      includeHiddenUnits={includeHiddenUnits}
+      onIncludeHiddenUnitsChange={setIncludeHiddenUnits}
+      hiddenUnitsState={hiddenUnitsState}
+      hiddenUnitsError={hiddenUnitsState === 'error' ? getApiErrorMessage(hiddenUnitsQueryError) || 'Failed to load hidden units.' : undefined}
+      selectedDeploymentIds={selectedDeploymentIds}
+      compareDeploymentIds={compareDeploymentIds}
+      onCompareSelectionChange={onCompareSelectionChange}
+      isUnitDataFetching={isUnitDataFetching}
+      tabFocus={displayMode === 'pane' && paneTabFocus ? paneTabFocus : tabFocus}
+      onOpenTab={handleOpenTab}
+      width={displayMode === 'pane' ? paneBoxWidth : sidePaneWidth}
+    fill={displayMode === 'pane'}
+  keepPlaceOnSwitch={displayMode === 'pane'}
+  belowTitle={displayMode === 'pane' ? paneHeader : undefined}
+  onTogglePinField={displayMode === 'pane' ? onTogglePinField : undefined}
+  isPinnedField={displayMode === 'pane' ? isPinnedField : undefined}
+  summary={displayMode === 'pane' ? paneSummary : undefined}
+  configTop={displayMode === 'pane' ? paneConfigTop : undefined}
+  titleActions={displayMode === 'pane' ? paneTitleActions : undefined}
+  alwaysNameComponent={displayMode === 'pane'}
+      defaultWidth={DEFAULT_SIDE_PANE_WIDTH}
+      onWidthChange={setSidePaneWidth}
+      layoutRef={graphPaneRef}
+      isUpgrading={isUpgrading}
+      isDryRunLoading={isDryRunLoading}
+      isRefreshing={unitsBackgroundRefreshing}
+      hasUpgradableUnits={upgradeableUnitIds.length > 0}
+      dryRunSettled={dryRunSettled}
+      dryRunPendingIds={previewPendingIds}
+      isResizing={isSidePaneResizing}
+      onResizeStart={handleResizeStart}
+      onResizeEnd={handleResizeEnd}
+      error={sidePaneError}
+      onClearError={handleClearError}
+      successMessage={sidePaneSuccessMessage}
+      filterUrl={selectedSpaceUrl}
+      onClose={handleClose}
+      onCreateVariant={handleComposerOpen}
+      fieldOverlay={fieldOverlay}
+      onSetFieldValue={handleSetFieldValue}
+      onDeleteFieldValue={handleDeleteFieldValue}
+      onSaveData={handleSaveData}
+      onCommitStaged={handleCommitStaged}
+      onCommitProtection={handleCommitProtection}
+      onUpdateUnitMeta={handleUpdateUnitMeta}
+      onFocusDeployment={handleFocusDeployment}
+      onSettingsDirtyChange={handleSettingsDirtyChange}
+      release={releaseActions}
+    />
+  );
+
+  // Pane mode: the open Variant's pane alone, filling the box; no graph.
+  if (displayMode === 'pane') {
+    return (
+      <>
+        {batchSubscriptions}
+        <Container ref={paneBoxRef} data-testid='component-pane-only' sx={{ flexDirection: 'row', background: componentTheme.bgDefault }}>
+          {selectedDeploymentIds.size > 0 && sidePane}
+        </Container>
+        {guardedWriteDialog}
       </>
     );
   }
@@ -2104,62 +2227,7 @@ export const AppComponentView = memo(({ spaces, componentSpaces, targets, graphK
             timeout={isGraphSwitch ? 0 : undefined}
           >
             <div style={{ position: 'absolute', inset: 0, display: 'flex' }}>
-              <ComponentSidePane
-                upgradeEntries={upgradeEntries}
-                allApplyEntries={allApplyEntries}
-                variationEntries={variationEntries}
-                changeSetEntries={changeSetEntries}
-                isChangeSetLoading={isChangeSetLoading}
-                changeSetErrorByUnitId={changeSetErrorByUnitId}
-                upgradeErrorByUnitId={upgradeErrorByUnitId}
-                variationErrorByUnitId={variationErrorByUnitId}
-                onCloseChangeSet={handleCloseChangeSet}
-                onOpenChangeSet={handleOpenChangeSet}
-                deployments={deployments}
-                targets={targets}
-                unitsByDeployment={unitsByDeployment}
-                unitScope={unitScope}
-                onUnitScopeChange={setUnitScope}
-                includeHiddenUnits={includeHiddenUnits}
-                onIncludeHiddenUnitsChange={setIncludeHiddenUnits}
-                hiddenUnitsState={hiddenUnitsState}
-                hiddenUnitsError={hiddenUnitsState === 'error' ? getApiErrorMessage(hiddenUnitsQueryError) || 'Failed to load hidden units.' : undefined}
-                selectedDeploymentIds={selectedDeploymentIds}
-                compareDeploymentIds={compareDeploymentIds}
-                onCompareSelectionChange={onCompareSelectionChange}
-                isUnitDataFetching={isUnitDataFetching}
-                tabFocus={tabFocus}
-                onOpenTab={handleOpenTab}
-                width={sidePaneWidth}
-                defaultWidth={DEFAULT_SIDE_PANE_WIDTH}
-                onWidthChange={setSidePaneWidth}
-                layoutRef={graphPaneRef}
-                isUpgrading={isUpgrading}
-                isDryRunLoading={isDryRunLoading}
-                isRefreshing={unitsBackgroundRefreshing}
-                hasUpgradableUnits={upgradeableUnitIds.length > 0}
-                dryRunSettled={dryRunSettled}
-                dryRunPendingIds={previewPendingIds}
-                isResizing={isSidePaneResizing}
-                onResizeStart={handleResizeStart}
-                onResizeEnd={handleResizeEnd}
-                error={sidePaneError}
-                onClearError={handleClearError}
-                successMessage={sidePaneSuccessMessage}
-                filterUrl={selectedSpaceUrl}
-                onClose={handleClose}
-                onCreateVariant={handleComposerOpen}
-                fieldOverlay={fieldOverlay}
-                onSetFieldValue={handleSetFieldValue}
-                onDeleteFieldValue={handleDeleteFieldValue}
-                onSaveData={handleSaveData}
-                onCommitStaged={handleCommitStaged}
-                onCommitProtection={handleCommitProtection}
-                onUpdateUnitMeta={handleUpdateUnitMeta}
-                onFocusDeployment={handleFocusDeployment}
-                onSettingsDirtyChange={handleSettingsDirtyChange}
-                release={releaseActions}
-              />
+              {sidePane}
             </div>
           </Slide>
         </Box>

@@ -13,7 +13,11 @@ export interface SelectedApp {
  * isn't confused with the page's SAVED views (`viewID`/`viewGroupBy`/
  * `viewFilterID`, `type=view`).
  */
-export type ComponentDisplayMode = 'graph' | 'dashboard';
+/**
+ * `pane`: the open Variant's pane alone, filling its box, with no graph: the View explorer's
+ * panel for a Space row. Its selection is the explorer's open row.
+ */
+export type ComponentDisplayMode = 'graph' | 'dashboard' | 'pane';
 
 /**
  * A partial write to the Components view's URL, passed to

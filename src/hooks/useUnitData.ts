@@ -141,10 +141,17 @@ export const useRevisionDataMap = (revisionIds: (string | undefined)[]) => {
   return { dataFor, isFetching, ready, error: ids.length === 0 ? undefined : error };
 };
 
-/** The configuration of several Units in one bulk read, keyed by UnitID. */
+/**
+ * The configuration of several Units in one bulk read, keyed by UnitID.
+ *
+ * `dataFor` answers '' both for a Unit that holds no configuration and for one the read has
+ * not answered for yet; `answered` tells the two apart. While a new set of ids is read, the
+ * last answer stays (so a Unit read before keeps its configuration), and `isError` is about
+ * the read of the ids given now.
+ */
 export const useUnitDataMap = (unitIds: (string | undefined)[]) => {
   const ids = unitIds.filter((id): id is string => !!id);
-  const { data, isFetching } = useSearchUnitDataChunkedQuery(
+  const { data, isFetching, isError, refetch } = useSearchUnitDataChunkedQuery(
     { unitIds: ids },
     { skip: ids.length === 0 },
   );
@@ -152,14 +159,16 @@ export const useUnitDataMap = (unitIds: (string | undefined)[]) => {
   // caller that reads configuration inside a useMemo has to list it as a dependency -- the
   // data arrives after the entities do -- and a fresh closure every render would turn that
   // dependency into "recompute always".
-  const dataFor = useMemo(() => {
-    const byUnitId = new Map<string, string>();
+  const byUnitId = useMemo(() => {
+    const map = new Map<string, string>();
     for (const row of data ?? []) {
-      if (row.UnitID) byUnitId.set(row.UnitID, row.Data ?? '');
+      if (row.UnitID) map.set(row.UnitID, row.Data ?? '');
     }
-    return (unitId?: string) => (unitId && byUnitId.get(unitId)) || '';
+    return map;
   }, [data]);
-  return { dataFor, isFetching };
+  const dataFor = useMemo(() => (unitId?: string) => (unitId && byUnitId.get(unitId)) || '', [byUnitId]);
+  const answered = useMemo(() => (unitId?: string) => !!unitId && byUnitId.has(unitId), [byUnitId]);
+  return { dataFor, answered, isFetching, isError: ids.length > 0 && isError, refetch };
 };
 
 /**

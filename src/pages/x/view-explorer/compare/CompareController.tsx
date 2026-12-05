@@ -4,7 +4,7 @@
 import { type ReactNode, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { plainKey } from '../keys/usePageShortcuts';
-import { compareIdsFor, fillNextSlot, MAX_COMPARE_SLOTS } from '../model/compare';
+import { compareIdsFor, comparesRows, fillNextSlot, MAX_COMPARE_SLOTS } from '../model/compare';
 import { compareSet } from '../model/selection';
 import { type Shortcut, useExplorerContext, useRegisterShortcut } from '../state/context';
 import { useResults } from '../state/results-context';
@@ -14,9 +14,9 @@ import { CompareContext, type CompareValue, type PickerRequest, type PickerSourc
 import { UnitPicker } from './UnitPicker';
 
 /**
- * Starts, changes and ends compare mode for the active tab. The Units go to
- * the reducer (`setCompare`), which mirrors them to `?compare=`; this part
- * adds the focus and the words the reducer has no place for.
+ * Starts, changes and ends compare mode for the active tab. The Units (or
+ * Spaces) go to the reducer (`setCompare`), which mirrors them to
+ * `?compare=`; this part adds the focus and the words the reducer has no place for.
  *
  * Focus: compare mode remembers what had focus when it opened (a row, the
  * Compare button) and gives focus back to it when it ends. A comparison
@@ -34,13 +34,13 @@ import { UnitPicker } from './UnitPicker';
  * - else with two picked rows or more, compares them; with one, opens the
  *   picker with it in A;
  * - else with a row open in the drawer, opens the picker with it in A.
+ *
+ * On a Spaces view, `c` compares two picked Spaces or more (the first five);
+ * the picker lists Units only, so it opens nothing else there.
  */
 
-function CompareKey({ run }: { run: () => void }) {
-  const shortcut = useMemo<Shortcut>(
-    () => ({ id: 'compare', keys: 'C', label: 'Compare the selected Units, or the open one', matches: plainKey('c'), run }),
-    [run],
-  );
+function CompareKey({ label, run }: { label: string; run: () => void }) {
+  const shortcut = useMemo<Shortcut>(() => ({ id: 'compare', keys: 'C', label, matches: plainKey('c'), run }), [label, run]);
   useRegisterShortcut(shortcut);
   return null;
 }
@@ -78,7 +78,7 @@ export function CompareController({ panelUnitId, children }: Props) {
   const tab = useActiveTab();
   const selection = useRowSelection();
   const ids = compareIdsFor(state, tab.id);
-  const comparing = def.entity === 'Unit' && ids.length > 0;
+  const comparing = comparesRows(def.entity) && ids.length > 0;
 
   const returnFocus = useRef<HTMLElement | null>(null);
   // Set when the comparison is emptied: only that moves focus. A move to a tab that compares nothing does not.
@@ -152,6 +152,10 @@ export function CompareController({ panelUnitId, children }: Props) {
 
   const { enabled, count, picked, orderedPicked } = selection;
   const onKey = useCallback(() => {
+    if (def.entity === 'Space') {
+      if (!comparing && enabled && count >= 2) start(compareSet(picked, orderedPicked).ids);
+      return;
+    }
     if (comparing) {
       if (ids.length < MAX_COMPARE_SLOTS) openPicker({ kind: 'add', anchor: byTestId('unit-slot-add') });
       return;
@@ -167,7 +171,7 @@ export function CompareController({ panelUnitId, children }: Props) {
       return;
     }
     fromDrawer();
-  }, [comparing, ids.length, openPicker, panelUnitId, enabled, count, picked, orderedPicked, start]);
+  }, [def.entity, comparing, ids.length, openPicker, panelUnitId, enabled, count, picked, orderedPicked, start]);
 
   const pickerSource = shownPicker ? sourceOf(shownPicker) : null;
   const pickerSlot = shownPicker ? slotOf(shownPicker) : null;
@@ -177,7 +181,8 @@ export function CompareController({ panelUnitId, children }: Props) {
   );
   return (
     <CompareContext.Provider value={value}>
-      {def.entity === 'Unit' && <CompareKey run={onKey} />}
+      {def.entity === 'Unit' && <CompareKey label='Compare the selected Units, or the open one' run={onKey} />}
+      {def.entity === 'Space' && <CompareKey label='Compare the selected Spaces' run={onKey} />}
       {children}
       {shownPicker && <UnitPicker request={shownPicker} returnTo={pickerReturn} onClose={closePicker} />}
     </CompareContext.Provider>

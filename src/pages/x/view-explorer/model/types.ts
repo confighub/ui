@@ -1,5 +1,6 @@
 // Copyright (C) ConfigHub, Inc.
 // SPDX-License-Identifier: MIT
+import type { Pin } from './pins';
 import type { Column } from '@confighub/rtk-query';
 
 /**
@@ -162,6 +163,16 @@ export interface ViewDef {
    * keep theirs in `columns[].source`.
    */
   extraColumnSources?: Record<string, ColumnSourceDef>;
+  /**
+   * Fields of a Variant's configuration shown as columns of a Spaces view (`model/pins.ts`). Absent
+   * when there are none, so a view without pins reads the same as before pins existed.
+   */
+  fieldPins?: Pin[];
+  /**
+   * A Spaces view folds each group's up-to-date Variants into one row ("12 up to date"), so the
+   * Variants that need attention are what the table shows. Absent when off.
+   */
+  foldQuiet?: boolean;
 }
 
 /**
@@ -206,8 +217,8 @@ export interface ExplorerState {
    */
   forkPrefix?: string;
   /**
-   * The Units each tab compares, by tab id: UnitIDs in slot order, slot A
-   * first. It is not part of a tab's view, so it never makes a draft or an
+   * The rows each tab compares, by tab id: UnitIDs (a Units view) or SpaceIDs
+   * (a Spaces view) in slot order, slot A first. It is not part of a tab's view, so it never makes a draft or an
    * undo step; `reconcileCompare` (`compare.ts`) keeps it in line with the tabs.
    */
   compare?: Readonly<Record<string, readonly string[]>>;

@@ -1,5 +1,6 @@
 // Copyright (C) ConfigHub, Inc.
 // SPDX-License-Identifier: MIT
+import { MAX_PINS, type Pin, type PinFilter, pinIdOfColumn, samePinField } from './pins';
 import { reconcileCompare, withCompare } from './compare';
 import { defaultViewDef } from './fields';
 import { normalizeMatrixAxes } from './matrix-axes';
@@ -48,8 +49,15 @@ export type ExplorerAction =
   | { type: 'resizeColumn'; name: string; width: number }
   | { type: 'hideColumn'; name: string }
   | { type: 'setLayout'; layout: Layout }
+  /** Fold each group's up-to-date Variants into one row (a Spaces view), or show them all. */
+  | { type: 'setFoldQuiet'; on: boolean }
   | { type: 'setMatrixAxes'; matrix: MatrixAxes }
   | { type: 'setEntity'; entity: EntityKind }
+  /** Show a field of a Variant as a column (a Spaces view); the same field twice is one pin. */
+  | { type: 'addFieldPin'; pin: Pin }
+  | { type: 'removeFieldPin'; pinId: string }
+  /** Filter the rows by a pinned field's value (from its menu); none clears it. */
+  | { type: 'setPinFilter'; pinId: string; filter: PinFilter | undefined }
   /** Undo the last step of a tab: the active tab, or `tabId` (a toast's Undo acts on the tab it came from). */
   | { type: 'undo'; tabId?: string }
   | { type: 'discard' }
@@ -335,6 +343,36 @@ function reduce(state: ExplorerState, action: ExplorerAction): ExplorerState {
       return editWork(state, (w) => ({ work: { ...w, sort: action.sort } }));
     case 'setColumns':
       return editWork(state, (w) => ({ work: { ...w, columns: action.columns } }));
+    case 'addFieldPin':
+      return editWork(state, (w) => {
+        const pins = w.fieldPins ?? [];
+        if (pins.length >= MAX_PINS || pins.some((p) => samePinField(p, action.pin))) return null;
+        return { work: { ...w, fieldPins: [...pins, action.pin] } };
+      });
+    case 'removeFieldPin':
+      return editWork(state, (w) => {
+        const pins = (w.fieldPins ?? []).filter((p) => p.id !== action.pinId);
+        if (pins.length === (w.fieldPins ?? []).length) return null;
+        // A group level on the pin goes with it.
+        const groupBy = w.groupBy.filter((g) => pinIdOfColumn(g) !== action.pinId);
+        if (pins.length) return { work: { ...w, groupBy, fieldPins: pins } };
+        // No pins left: no key, so the view reads as it did before it had any.
+        const rest: ViewDef = { ...w, groupBy };
+        delete rest.fieldPins;
+        return { work: rest };
+      });
+    case 'setPinFilter':
+      return editWork(state, (w) => {
+        const pins = w.fieldPins ?? [];
+        const at = pins.findIndex((p) => p.id === action.pinId);
+        if (at < 0) return null;
+        const pin = pins[at];
+        if (JSON.stringify(pin.filter ?? null) === JSON.stringify(action.filter ?? null)) return null;
+        const next: Pin = { ...pin };
+        if (action.filter) next.filter = action.filter;
+        else delete next.filter;
+        return { work: { ...w, fieldPins: pins.map((p, i) => (i === at ? next : p)) } };
+      });
     case 'moveColumn':
       return editWork(state, (w) => ({
         work: { ...w, columns: move(w.columns, action.from, action.to) },
@@ -356,6 +394,15 @@ function reduce(state: ExplorerState, action: ExplorerAction): ExplorerState {
       );
     case 'setLayout':
       return editWork(state, (w) => ({ work: { ...w, layout: action.layout } }));
+    case 'setFoldQuiet':
+      return editWork(state, (w) => {
+        if (!!w.foldQuiet === action.on) return null;
+        if (action.on) return { work: { ...w, foldQuiet: true } };
+        // Off: no key, so the view reads as it did before the toggle existed.
+        const rest: ViewDef = { ...w };
+        delete rest.foldQuiet;
+        return { work: rest };
+      });
     case 'setMatrixAxes':
       // Name ascending is stored as no sort, so it compares equal to the saved view.
       return editWork(state, (w) => ({

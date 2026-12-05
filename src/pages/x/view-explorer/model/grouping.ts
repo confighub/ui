@@ -141,3 +141,57 @@ export function statusMix<R>(
 export function allGroupKeys<R>(tree: readonly GroupNode<R>[]): string[] {
   return tree.flatMap((n) => [n.key, ...allGroupKeys(n.children)]);
 }
+
+/** The rows of a group that need no attention, folded into one line; open, they follow it. */
+export interface QuietItem<R> {
+  type: 'quiet';
+  /** The group's key and `#quiet` (`#quiet` alone without groups): kept open per tab. */
+  key: string;
+  rows: R[];
+  depth: number;
+  open: boolean;
+}
+
+/** An item of the table's list: a group header, a row, or a fold of quiet rows. */
+export type TableItem<R> = FlatItem<R> | QuietItem<R>;
+
+/** The key of the quiet fold of a leaf group (or of the whole list, without groups). */
+export const quietKey = (groupKey: string): string => `${groupKey}#quiet`;
+
+/**
+ * Each group's quiet rows (those `isQuiet` says need no attention) folded into one line after its
+ * other rows, in their order; open, the quiet rows follow the line. A group with fewer than
+ * `minimum` quiet rows keeps them as they are, since a fold of one row hides nothing.
+ */
+export function foldQuiet<R>(
+  items: readonly FlatItem<R>[],
+  isQuiet: (row: R) => boolean,
+  open: ReadonlySet<string>,
+  minimum = 2,
+): TableItem<R>[] {
+  const out: TableItem<R>[] = [];
+  let parent = '';
+  let run: Array<Extract<FlatItem<R>, { type: 'row' }>> = [];
+  const flush = () => {
+    if (run.length === 0) return;
+    const quiet = run.filter((i) => isQuiet(i.row));
+    if (quiet.length < minimum) out.push(...run);
+    else {
+      const key = quietKey(parent);
+      const isOpen = open.has(key);
+      out.push(...run.filter((i) => !isQuiet(i.row)));
+      out.push({ type: 'quiet', key, rows: quiet.map((i) => i.row), depth: run[0].depth, open: isOpen });
+      if (isOpen) out.push(...quiet);
+    }
+    run = [];
+  };
+  for (const item of items) {
+    if (item.type === 'group') {
+      flush();
+      parent = item.node.key;
+      out.push(item);
+    } else run.push(item);
+  }
+  flush();
+  return out;
+}

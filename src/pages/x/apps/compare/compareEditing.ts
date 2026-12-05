@@ -60,8 +60,8 @@ export interface StagedCompareEdit {
  */
 export type EditBlockReason = 'by-position' | 'unanswerable';
 
-/** Why a cell cannot be edited, in the words of the page: its columns are deployments, or Units. */
-export function editBlockExplanations(noun: 'deployment' | 'Unit'): Record<EditBlockReason, string> {
+/** Why a cell cannot be edited, in the words of the page: its columns are deployments, Units, or Spaces. */
+export function editBlockExplanations(noun: 'deployment' | 'Unit' | 'Space'): Record<EditBlockReason, string> {
   return {
     'by-position': `This list gives its elements no identity, so they could only be lined up by position. An edit here could write to a different element in another ${noun}.`,
     unanswerable: `There is nothing to edit here — this ${noun} has no value at this path to change.`,

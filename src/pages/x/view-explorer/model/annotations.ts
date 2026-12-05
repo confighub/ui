@@ -11,6 +11,8 @@ import type { ColumnState } from './types';
 export const ANNOTATION_VALUE_MAX = 1024;
 
 export const LAYOUT_ANNOTATION = 'ui.confighub.io/layout';
+/** A Spaces view folds each group's up-to-date Variants into one row (`true`); absent, it does not. */
+export const FOLD_QUIET_ANNOTATION = 'ui.confighub.io/fold-quiet';
 export const MATRIX_AXES_ANNOTATION = 'ui.confighub.io/matrix-axes';
 export const COLUMN_WIDTHS_ANNOTATION = 'ui.confighub.io/column-widths';
 export const HIDDEN_LENS_ANNOTATION_PREFIX = 'ui.confighub.io/hidden-lens-';

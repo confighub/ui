@@ -35,9 +35,13 @@ const ICON_SX = { fontSize: 18 } as const;
  * What is picked in the Table, at the left of the results toolbar, in place of
  * the layout and entity pickers while a row is picked: Clear (✕), how many
  * rows of how many shown, Compare (two rows or more; past five, the first five
- * in table order) or, for one row, "Compare with…", which opens the Unit
+ * in table order) or, for one Unit, "Compare with…", which opens the Unit
  * picker with that row in slot A, and Functions, which opens the app's
  * Functions panel (it lists the picked Units, `InvokerSelectionSync`).
+ *
+ * Picked Spaces compare the same way. The picker lists Units only, so one
+ * picked Space offers no "Compare with…", and Functions, which runs on Units,
+ * is not offered for Spaces.
  *
  * In a narrow toolbar (`results/compact.ts`) the buttons show icons only and
  * the count drops "selected"; nothing is hidden. Each button keeps its name in
@@ -50,7 +54,10 @@ const ICON_SX = { fontSize: 18 } as const;
 export function SelectionBar() {
   const { enabled, count, clear, picked, orderedPicked } = useRowSelection();
   const { start, openPicker, pickerSource } = useCompare();
-  const shown = useResults().derived.rows.length;
+  const { def, derived } = useResults();
+  const shown = derived.rows.length;
+  const units = def.entity !== 'Space';
+  const nouns = units ? 'Units' : 'Spaces';
   const dispatch = useAppDispatch();
   // Nothing is said about a selection before the first row is picked.
   const [everPicked, setEverPicked] = useState(false);
@@ -87,14 +94,14 @@ export function SelectionBar() {
             variant='body2'
             fontWeight={600}
             color='primary.dark'
-            aria-label={`${count} of ${shown} Units selected`}
+            aria-label={`${count} of ${shown} ${nouns} selected`}
             data-testid='vx-selection-count'
             sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', pr: 0.5, [NARROW]: { [`& .${LABEL}`]: { display: 'none' } } }}
           >
             {count} of {shown}
             <span className={LABEL}> selected</span>
           </Typography>
-          {count === 1 && (
+          {count === 1 && units && (
             <Tooltip title='Compare with… · c' disableInteractive>
               <Button
                 size='small'
@@ -127,7 +134,7 @@ export function SelectionBar() {
                 size='small'
                 variant='contained'
                 onClick={() => start(compareSet(picked, orderedPicked).ids)}
-                aria-label={firstFive ? `Compare first ${MAX_COMPARE_SLOTS} of ${count} selected Units` : `Compare ${count} selected Units`}
+                aria-label={firstFive ? `Compare first ${MAX_COMPARE_SLOTS} of ${count} selected ${nouns}` : `Compare ${count} selected ${nouns}`}
                 aria-keyshortcuts='c'
                 data-testid='vx-selection-compare'
                 sx={[{ gap: 0.75, whiteSpace: 'nowrap' }, iconOnlyBelow(COMPACT, 32)]}
@@ -138,6 +145,7 @@ export function SelectionBar() {
               </Button>
             </Tooltip>
           )}
+          {units && (
           <Tooltip title='Functions · f' disableInteractive>
             <Button
               size='small'
@@ -153,6 +161,7 @@ export function SelectionBar() {
               <Kbd aria-hidden>f</Kbd>
             </Button>
           </Tooltip>
+          )}
         </Stack>
       )}
     </>

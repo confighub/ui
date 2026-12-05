@@ -67,7 +67,7 @@ function HeaderActions() {
 
 /** The page's own shortcuts. Slices add theirs through `useRegisterShortcut`. */
 function useExplorerShortcuts(): Shortcut[] {
-  const { dispatch, state } = useExplorerContext();
+  const { dispatch, state, slots } = useExplorerContext();
   // The view behind compare mode is hidden: a layout key or an undo would change it unseen.
   const comparing = compareIdsFor(state, state.activeId).length > 0;
   const { newTemp, step } = useTabActions();
@@ -81,11 +81,27 @@ function useExplorerShortcuts(): Shortcut[] {
       { id: 'new', keys: 'N', label: 'New temporary view', matches: plainKey('n'), run: () => newTemp() },
       { id: 'prev', keys: '[', label: 'Previous tab', matches: plainKey('['), run: () => step(-1) },
       { id: 'next', keys: ']', label: 'Next tab', matches: plainKey(']'), run: () => step(1) },
-      { id: 'layout-table', keys: 'T', label: 'Show as a table', matches: layoutKey('t'), run: () => dispatch({ type: 'setLayout', layout: 'table' }) },
+      {
+        id: 'layout-table',
+        keys: 'T',
+        label: 'Show as a table; with a row open, the whole table or the rail',
+        matches: layoutKey('t'),
+        run: () => {
+          if (!slots.current.toggleRailTable()) dispatch({ type: 'setLayout', layout: 'table' });
+        },
+      },
       { id: 'layout-board', keys: 'B', label: 'Show as a board', matches: layoutKey('b'), run: () => dispatch({ type: 'setLayout', layout: 'board' }) },
-      { id: 'layout-matrix', keys: 'M', label: 'Show as a matrix', matches: layoutKey('m'), run: () => dispatch({ type: 'setLayout', layout: 'matrix' }) },
+      {
+        id: 'layout-matrix',
+        keys: 'M',
+        label: "Show as a matrix; with a Variant open, fold or show its lineage map",
+        matches: layoutKey('m'),
+        run: () => {
+          if (!slots.current.toggleLineageMap()) dispatch({ type: 'setLayout', layout: 'matrix' });
+        },
+      },
     ];
-  }, [dispatch, newTemp, step, save, saveAsNew, comparing]);
+  }, [dispatch, newTemp, step, save, saveAsNew, comparing, slots]);
 }
 
 function ExplorerBody() {

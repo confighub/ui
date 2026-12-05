@@ -43,13 +43,8 @@ import { UnitPanelDialogs } from '../../unit-panel/view/UnitPanelDialogs';
 import type { ResourceView } from '@/components/unit-resources/UnitResourceBrowser';
 import { useUnitResources } from '@/hooks/useUnitResources';
 
-/** One line of the Details tab, given by a caller that has no saved View to read columns from. */
-export interface DetailLine {
-  label: string;
-  value: string;
-  /** Show the value in the code font (ids, paths). */
-  mono?: boolean;
-}
+import type { DetailLine } from '../DetailsList';
+
 
 interface EntityDetailPanelProps {
   row: GroupNavRow;
@@ -367,7 +362,7 @@ const DrawerBody = memo(function DrawerBody({
         {shownTab === 'details' && (
           <DetailsTab row={row} view={view} details={details} href={href} />
         )}
-        {shownTab === 'summary' && unit && <UnitSummary model={unit} />}
+        {shownTab === 'summary' && unit && <UnitSummary model={unit} details={details} />}
         {shownTab === 'resources' && supportsResources && (
           <ResourcesTab
             rows={unitResources.rows}
@@ -506,8 +501,9 @@ function DetailsTab({
 
   // Sort: grouped columns first (since they're "where this entity lives"),
   // then the rest in their declared order.
+  // The tab lists the view's columns; the other facts are for a Summary.
   const ordered: readonly DetailLine[] =
-    details ??
+    details?.filter((d) => d.column) ??
     [
       ...columns.filter((c) => groupBySet.has(c.Name)),
       ...columns.filter((c) => !groupBySet.has(c.Name)),

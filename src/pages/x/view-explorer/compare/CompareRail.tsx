@@ -3,7 +3,7 @@
 
 import { type KeyboardEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { ExtendedUnitRead } from '@confighub/rtk-query';
+import type { ExtendedSpaceRead, ExtendedUnitRead } from '@confighub/rtk-query';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import Box from '@mui/material/Box';
@@ -14,6 +14,7 @@ import { defaultRangeExtractor, type Range, useVirtualizer } from '@tanstack/rea
 
 import { componentTheme } from '@/pages/x/apps/componentTheme';
 import { LETTER_SX, letterFor } from '@/pages/x/apps/compare/slotLetter';
+import { MARK_LABEL } from '@/pages/x/apps/flow-graph/fold/markStyle';
 
 import { statusColor } from '../layouts/shared';
 import { rowStatus } from '../layouts/matrix/matrix-model';
@@ -22,16 +23,19 @@ import { fieldById, STATUS_LABEL, type EntityRow } from '../model/fields';
 import { buildGroupTree, type FlatItem, flattenGroups, type GroupNode } from '../model/grouping';
 import { groupLevelsFor } from '../model/sort';
 import { useResults } from '../state/results-context';
+import { RailMark } from '../table/RailMark';
 import { groupValueText } from '../table/groups';
+import { markOf } from '../variant-panel/lineage';
 
 /**
  * The rows of the view, narrowed to their names, beside the comparison: the
  * same filters, sort and groups as the table, so the viewer keeps their
- * place. A click on a Unit puts it in the next empty slot, or takes it out
- * when it is in one. Groups fold here without folding them in the table.
+ * place. A click on a Unit (or a Space) puts it in the next empty slot, or
+ * takes it out when it is in one. Groups fold here without folding them in
+ * the table.
  *
  * One tab stop (a roving tabindex): ↑/↓, Home and End move between rows,
- * Enter or Space adds or removes a Unit, or folds a group. The list is
+ * Enter or Space adds or removes a row, or folds a group. The list is
  * virtualized like the table, so a view of thousands of Units costs only the
  * rows on screen.
  */
@@ -40,12 +44,11 @@ const GROUP_HEIGHT = [28, 26] as const;
 const UNIT_HEIGHT = 30;
 const INDENT = 10;
 
-const itemKey = (item: FlatItem<EntityRow>) => (item.type === 'group' ? `g:${item.node.key}` : `r:${(item.row as ExtendedUnitRead).Unit?.UnitID ?? ''}`);
 const itemSize = (item: FlatItem<EntityRow>) => (item.type === 'group' ? GROUP_HEIGHT[Math.min(item.node.depth, 1)] : UNIT_HEIGHT);
 
 interface Props {
   width: number;
-  /** UnitIDs in slot order. */
+  /** UnitIDs (or SpaceIDs) in slot order. */
   ids: readonly string[];
   onAdd: (id: string, slug: string) => void;
   onRemove: (id: string) => void;
@@ -68,13 +71,15 @@ const ROW_BASE_SX = {
 interface GroupRowProps {
   node: GroupNode<EntityRow>;
   label: string;
+  /** What the rows are: "Unit", "Space". */
+  noun: string;
   folded: boolean;
   focusable: boolean;
   index: number;
   onToggle: (key: string) => void;
 }
 
-const RailGroupRow = memo(function RailGroupRow({ node, label, folded, focusable, index, onToggle }: GroupRowProps) {
+const RailGroupRow = memo(function RailGroupRow({ node, label, noun, folded, focusable, index, onToggle }: GroupRowProps) {
   const value = groupValueText(node.value);
   return (
     <Box
@@ -85,7 +90,7 @@ const RailGroupRow = memo(function RailGroupRow({ node, label, folded, focusable
       data-testid='vx-rail-group'
       data-group-key={node.key}
       aria-expanded={!folded}
-      aria-label={`${label} ${value || 'none'}, ${node.rows.length} ${node.rows.length === 1 ? 'Unit' : 'Units'}`}
+      aria-label={`${label} ${value || 'none'}, ${node.rows.length} ${node.rows.length === 1 ? noun : `${noun}s`}`}
       onClick={() => onToggle(node.key)}
       sx={{
         ...ROW_BASE_SX,
@@ -205,11 +210,90 @@ const RailUnitRow = memo(function RailUnitRow({ id, slug, space, showSpace, stat
   );
 });
 
+interface SpaceRowProps {
+  row: ExtendedSpaceRead;
+  showComponent: boolean;
+  /** The slot letter, when the Space is in a slot. */
+  letter: string;
+  indent: number;
+  focusable: boolean;
+  index: number;
+  onPress: (id: string, name: string, held: boolean) => void;
+}
+
+/**
+ * A Space of the rail: its slug, as the table names it, its Component (unless the rows are grouped by
+ * it), and its mark from the Space's counts, the rail's and the lineage map's (`RailMark`).
+ */
+const RailSpaceRow = memo(function RailSpaceRow({ row, showComponent, letter, indent, focusable, index, onPress }: SpaceRowProps) {
+  const id = row.Space?.SpaceID ?? '';
+  const slug = row.Space?.Slug ?? '';
+  const component = row.Space?.ComponentID ? (row.Component?.Slug ?? '') : '';
+  const mark = markOf(row);
+  const about = [component && `Component ${component}`, mark && MARK_LABEL[mark]].filter(Boolean).join(', ');
+  const named = about ? `${slug} (${about})` : slug;
+  return (
+    <Box
+      component='button'
+      type='button'
+      tabIndex={focusable ? 0 : -1}
+      data-rail-index={index}
+      data-testid='vx-rail-space'
+      data-space-id={id}
+      data-slot={letter || undefined}
+      aria-label={letter ? `${named} is in slot ${letter}. Remove it from the comparison` : `Add ${named} to the comparison`}
+      onClick={() => onPress(id, slug, !!letter)}
+      sx={{
+        ...ROW_BASE_SX,
+        pl: `${indent}px`,
+        pr: '10px',
+        bgcolor: letter ? 'primary.light' : 'background.paper',
+        borderBottom: `1px solid ${componentTheme.borderSubtle}`,
+        fontSize: 13,
+        fontWeight: letter ? 500 : 400,
+        color: 'text.primary',
+        '&:hover': { bgcolor: letter ? 'primary.light' : 'background.default' },
+        '& .vx-rail-hint': { opacity: 0 },
+        '&:hover .vx-rail-hint, &:focus-visible .vx-rail-hint': { opacity: 1 },
+      }}
+    >
+      {/* The mark's place stays when a Space has none, so names line up. */}
+      <Box component='span' aria-hidden sx={{ width: 8, flexShrink: 0, display: 'grid', placeItems: 'center' }}>
+        <RailMark entity='Space' row={row} />
+      </Box>
+      {letter && (
+        <Box component='span' sx={LETTER_SX}>
+          {letter}
+        </Box>
+      )}
+      <Box component='span' sx={{ minWidth: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        {slug}
+        {showComponent && component && (
+          <Box component='span' sx={{ color: 'text.disabled', fontWeight: 400 }}>
+            {' '}· {component}
+          </Box>
+        )}
+      </Box>
+      <Box
+        component='span'
+        className='vx-rail-hint'
+        aria-hidden
+        sx={{ flexShrink: 0, fontSize: 11.5, fontWeight: 500, color: letter ? 'text.secondary' : 'primary.main' }}
+      >
+        {letter ? '✕' : '+ add'}
+      </Box>
+    </Box>
+  );
+});
+
 export function CompareRail({ width, ids, onAdd, onRemove, onBack }: Props) {
   const theme = useTheme();
-  const { def, derived } = useResults();
-  const { rows } = derived;
+  const { def, derived, pinLevels } = useResults();
+  const { rows, rowId } = derived;
   const entity = def.entity;
+  const spaces = entity === 'Space';
+  const noun = spaces ? 'Space' : 'Unit';
+  const itemKey = useCallback((item: FlatItem<EntityRow>) => (item.type === 'group' ? `g:${item.node.key}` : `r:${rowId(item.row)}`), [rowId]);
   const [folds, setFolds] = useState<ReadonlySet<string>>(() => new Set());
   const onToggle = useCallback(
     (key: string) =>
@@ -224,15 +308,16 @@ export function CompareRail({ width, ids, onAdd, onRemove, onBack }: Props) {
 
   const groupKey = def.groupBy.join('|');
   const levels = useMemo(
-    () => groupLevelsFor(entity, def.groupBy),
+    () => groupLevelsFor(entity, def.groupBy, pinLevels),
     // groupKey stands for def.groupBy.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [entity, groupKey],
+    [entity, groupKey, pinLevels],
   );
   const tree = useMemo(() => buildGroupTree(rows, levels), [rows, levels]);
   const items = useMemo(() => flattenGroups(rows, tree, folds), [rows, tree, folds]);
   const statusOf = useMemo(() => rowStatus(entity), [entity]);
   const showSpace = !def.groupBy.includes('Space');
+  const showComponent = !def.groupBy.includes('Component');
   const unitIndent = 14 + levels.length * INDENT;
 
   const letters = useMemo(() => new Map(ids.map((id, i) => [id, letterFor(i)])), [ids]);
@@ -240,7 +325,7 @@ export function CompareRail({ width, ids, onAdd, onRemove, onBack }: Props) {
 
   // The one row in the Tab order: the last one moved to, else slot A's Unit, else the first row.
   const [activeKey, setActiveKey] = useState<string | null>(null);
-  const keys = useMemo(() => items.map(itemKey), [items]);
+  const keys = useMemo(() => items.map(itemKey), [items, itemKey]);
   const slotAKey = ids[0] ? `r:${ids[0]}` : null;
   const activeAt = activeKey ? keys.indexOf(activeKey) : -1;
   const slotAAt = slotAKey ? keys.indexOf(slotAKey) : -1;
@@ -304,7 +389,7 @@ export function CompareRail({ width, ids, onAdd, onRemove, onBack }: Props) {
   return (
     <Box
       component='nav'
-      aria-label='Units in this view'
+      aria-label={`${noun}s in this view`}
       data-testid='vx-compare-rail'
       sx={{
         width,
@@ -335,12 +420,12 @@ export function CompareRail({ width, ids, onAdd, onRemove, onBack }: Props) {
         <Box component='span' sx={{ typography: 'body2', color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }} data-testid='vx-rail-count'>
           {rows.length}
           <Box component='span' sx={visuallyHidden}>
-            {rows.length === 1 ? ' Unit' : ' Units'}
+            {rows.length === 1 ? ` ${noun}` : ` ${noun}s`}
           </Box>
         </Box>
       </Box>
       {items.length === 0 ? (
-        <Box sx={{ p: 2, typography: 'body2', color: 'text.secondary' }}>No Units match the filters.</Box>
+        <Box sx={{ p: 2, typography: 'body2', color: 'text.secondary' }}>No {noun}s match the filters.</Box>
       ) : (
         <Box
           ref={scrollRef}
@@ -364,10 +449,21 @@ export function CompareRail({ width, ids, onAdd, onRemove, onBack }: Props) {
                     <RailGroupRow
                       node={item.node}
                       label={label(item.node.field)}
+                      noun={noun}
                       folded={folds.has(item.node.key)}
                       focusable={focusable}
                       index={v.index}
                       onToggle={onToggle}
+                    />
+                  ) : spaces ? (
+                    <RailSpaceRow
+                      row={item.row as ExtendedSpaceRead}
+                      showComponent={showComponent}
+                      letter={letters.get(rowId(item.row)) ?? ''}
+                      indent={levels.length ? unitIndent : 12}
+                      focusable={focusable}
+                      index={v.index}
+                      onPress={onPress}
                     />
                   ) : (
                     <RailUnitItem

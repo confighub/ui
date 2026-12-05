@@ -87,6 +87,29 @@ export const KeptMark = memo(function KeptMark({ staged, testId }: { staged: boo
   );
 });
 
+const PinIcon = () => (
+  <svg viewBox='0 0 16 16' fill='none' stroke='currentColor' strokeWidth='1.6' strokeLinejoin='round'>
+    <path d='M6 2.5h4l-.6 4 2.1 2.2v1H4.5v-1l2.1-2.2z' />
+    <path d='M8 9.7V14' />
+  </svg>
+);
+
+/** The mark after a value that the View explorer shows as a pinned column. */
+export const PinnedMark = memo(function PinnedMark({ testId }: { testId?: string }) {
+  return (
+    <span
+      className='mk'
+      data-testid={testId}
+      aria-label='Pinned as a column'
+      title='Pinned as a column'
+      role='img'
+      style={{ color: componentTheme.accent }}
+    >
+      <PinIcon />
+    </span>
+  );
+});
+
 /** The marks of a group of fields (a block, a part, a resource): each kind once. */
 export function StateMarks({ stale, unreleased, chip }: { stale: boolean; unreleased: boolean; chip?: boolean }) {
   if (!stale && !unreleased) return null;

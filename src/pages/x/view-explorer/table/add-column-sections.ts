@@ -31,6 +31,8 @@ const UNIT_EXTRA: ExtraColumns = {
 
 const SPACE_EXTRA: ExtraColumns = {
   'Core Identity': ['DisplayName'],
+  // The status is worded from the Units' counts.
+  Units: ['Status'],
 };
 
 const withExtra = (groups: readonly ColumnGroup[], extra: ExtraColumns): ColumnGroup[] =>

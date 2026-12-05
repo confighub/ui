@@ -8,6 +8,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import GridViewOutlinedIcon from '@mui/icons-material/GridViewOutlined';
 import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined';
 import ViewInArOutlinedIcon from '@mui/icons-material/ViewInArOutlined';
+import UnfoldLessIcon from '@mui/icons-material/UnfoldLess';
 import ViewKanbanOutlinedIcon from '@mui/icons-material/ViewKanbanOutlined';
 import WorkspacesOutlinedIcon from '@mui/icons-material/WorkspacesOutlined';
 import Box from '@mui/material/Box';
@@ -196,6 +197,34 @@ export const Toolbar = forwardRef<HTMLDivElement>(function Toolbar(_props, ref) 
           entity={def.entity}
           onChange={(entity) => dispatch({ type: 'setEntity', entity })}
         />
+      )}
+      {!selecting && def.entity === 'Space' && def.layout === 'table' && (
+        <Tooltip title='Fold the up-to-date Variants of each group into one row' disableInteractive>
+          <ToggleButton
+            value='fold'
+            size='small'
+            selected={!!def.foldQuiet}
+            onChange={() => dispatch({ type: 'setFoldQuiet', on: !def.foldQuiet })}
+            aria-label='Fold up to date'
+            data-testid='vx-fold-quiet'
+            sx={{
+              border: 0,
+              borderRadius: 1.5,
+              px: 1.25,
+              py: 0.5,
+              gap: 0.75,
+              fontSize: 12.5,
+              fontWeight: 600,
+              color: 'text.secondary',
+              textTransform: 'none',
+              [COMPACT]: { px: 0.75, [`& .${LABEL}`]: { display: 'none' } },
+              '&.Mui-selected': { bgcolor: 'primary.light', color: 'primary.main' },
+            }}
+          >
+            <UnfoldLessIcon sx={{ fontSize: 16 }} />
+            <span className={LABEL}>Fold up to date</span>
+          </ToggleButton>
+        </Tooltip>
       )}
       <Box sx={{ flex: 1 }} />
       {!selecting && (

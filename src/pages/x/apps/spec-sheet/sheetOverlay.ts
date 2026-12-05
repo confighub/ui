@@ -78,6 +78,8 @@ export interface SheetOverlay {
   defaults?: QuietDefaults;
   /** Outside Incoming, what upstream has for each Stale field (Incoming draws its own). */
   upstream?: ReadonlyMap<string, UpstreamSide>;
+  /** Fields the View explorer shows as pinned columns, by stage key. */
+  pinned?: ReadonlySet<string>;
 }
 
 const EMPTY: SheetOverlay = { stale: new Set(), unreleased: new Set() };

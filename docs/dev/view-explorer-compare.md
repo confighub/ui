@@ -1,4 +1,4 @@
-# Comparing Units (View explorer)
+# Comparing Units and Spaces (View explorer)
 
 > Read this before you change row selection or compare mode in the View explorer. The code is in
 > `src/pages/x/view-explorer/`. All paths below are relative to that folder, unless they start
@@ -7,7 +7,7 @@
 
 ## What the user can do
 
-- **Select.** A Units view in the Table layout has a checkbox track before the first column. Click
+- **Select.** A Units view (or a Spaces view, below) in the Table layout has a checkbox track before the first column. Click
   a checkbox to pick a row. ⇧-click picks a range. ⌘/Ctrl-click on a row picks it, except on the
   Unit name link, which opens the Unit in a new tab. `x` picks the focused row, or the row open in
   the drawer. The header checkbox picks every shown row.
@@ -31,6 +31,37 @@
 
 Compare mode is read-only. Nothing in it changes a Unit.
 
+## Comparing Spaces
+
+A Spaces view in the Table layout selects and compares its rows in the same way, with these
+differences:
+
+- **Selection.** The same checkbox track, ⇧-click, ⌘-click, `x` and header checkbox. The bar says
+  "Spaces". It has no **Compare with…** (the picker lists Units only) and no **Functions** (the
+  Functions panel runs on Units). Picked Spaces are never written to `selectedUnits`.
+- **The grid.** A column per Space, a row per Unit slug: the Unit of that slug in each Space, side
+  by side, under a header per Unit (`showUnitHeader`). This is the grid's own model: the Components
+  view compares the Variants of a Component the same way. A column and a slot name a Space by its
+  Variant label, falling back to its slug (`variantName`), never by an id.
+  `compare/useCompareSpaces.ts` reads the Units of the compared Spaces in one chunked list
+  (`useListAllUnitsChunkedQuery`) and their configuration in one bulk read (`useUnitDataMap`). Both
+  are keyed by the sorted ids, so a swap or a drag reads nothing. While a new set is read (a Space
+  added), the last answer stays: the other columns keep their values, and the new Space's cells say
+  "loading". The pure part is `compare/space-columns.ts`.
+- **Cells that cannot answer.** "loading" while the Space's Units are listed or read, "no unit"
+  for a Space with no Unit of that slug, "empty" for a Unit with no configuration. A Space whose
+  Units could not be listed, or whose configuration could not be read, is left out of the grid,
+  with an error and Retry. Spaces of more than one Component (or of none beside one) get a warning:
+  only Units with the same slug line up.
+- **Slots and rail.** A slot card is a drag handle only (no picker). Its second line is the slug
+  (when the Variant label is the name), the Component and the count of Units. The empty slot says
+  where to add a Space from. The rail lists the view's Spaces, with the mark of `table/RailMark.tsx`.
+- **`c`** compares 2 or more picked Spaces (the first 5). It does nothing else on a Spaces view.
+- **An open Variant.** A Space with a Component open in the panel stays open behind compare mode.
+  Its pane (`AppComponentView`) listens for Esc on the document, before the page's Esc ends compare
+  mode, and asks to close the row; `closeRow` (`results/ResultsPane.tsx`) refuses while the tab
+  compares, so Back and Esc return to the rail and the open Variant.
+
 ## Functions panel
 
 The app's Functions panel (the invoker, `src/components/right-sidebar/RightSidebar.tsx`) runs a
@@ -38,7 +69,8 @@ function on the Units in the `selectedUnits` slice. On this page, that list is t
 
 - **Where.** `state/InvokerSelectionSync.tsx`, which `RowSelectionProvider` mounts. It writes the
   picked rows of the active tab, in table order, to the slice. It writes an empty list while
-  nothing is picked, and in a view with no selection (Spaces, Resources, Board, Matrix). With an
+  nothing is picked, in a view with no selection (Resources, Board, Matrix), and in a Spaces view,
+  whose picks are Spaces, not Units. With an
   empty slice, the layout gives the panel no Units, and the panel shows its own list. That list is
   empty ("0 units") until its user adds a Unit with its + button. When the page unmounts, the sync
   empties the slice. It does not touch `invocationInitiativeId`.
@@ -94,7 +126,7 @@ function on the Units in the `selectedUnits` slice. On this page, that list is t
 | State | Home | Why |
 |---|---|---|
 | Row selection, per tab | `state/RowSelectionProvider.tsx`, as React state (`Map<tabId, RowSelection>`) | It changes on each click. It is not a draft and is not undone. In the reducer, each click would re-render every reader of the explorer context. |
-| Compare ids, per tab | Reducer: `ExplorerState.compare` (`model/types.ts`), changed by the `setCompare` action | It belongs to a tab and goes into the URL. It must clear when its tab closes or stops listing Units. It is not part of `work`, so it never makes a draft or an undo step. |
+| Compare ids, per tab | Reducer: `ExplorerState.compare` (`model/types.ts`), changed by the `setCompare` action | It belongs to a tab and goes into the URL. It must clear when its tab closes or stops listing what it compares (Units or Spaces). It is not part of `work`, so it never makes a draft or an undo step. |
 | Picker request, focus to give back | `compare/CompareController.tsx` | UI state that the reducer has no place for. |
 | Rail folds | `compare/CompareRail.tsx` | They do not need to match the table folds. |
 
@@ -112,14 +144,14 @@ it to the fork:
   the id the next edit forks to. A move from "All units" to that id is the fork, so the provider
   copies the selection during render. No frame shows the fork with nothing picked.
 - Compare ids: `reconcileCompare` (`model/compare.ts`) runs after every reducer step. It copies the
-  ids to the fork. It also drops the ids of a tab that closed, or that no longer lists Units.
+  ids to the fork. It also drops the ids of a tab that closed, or that now lists another entity. The fork takes the ids only when it lists the same entity.
 
 **Slot changes.** Every change to the slots goes through the functions in `model/compare.ts`
 (`addSlot`, `fillNextSlot`, `removeSlot`, `swapFirstTwo`, `reorderSlots`, `replaceSlot`). Thus a
 Unit is never in two slots, and there are never more than `MAX_COMPARE_SLOTS` (5). `withCompare`
 applies the same rules in the reducer.
 
-**The URL.** `?compare=<UnitID>,<UnitID>,…`, slot A first (`COMPARE_PARAM`).
+**The URL.** `?compare=<UnitID>,<UnitID>,…` (SpaceIDs in a Spaces view), slot A first (`COMPARE_PARAM`).
 
 - `buildInitialState` (`state/initial.ts`) reads it once. `decodeCompareParam` counts what it
   cannot use (not a UnitID, a duplicate, past slot E). `compareLinkNotice` tells the user.
@@ -184,12 +216,12 @@ The drawer handles its own Esc in its `onKeyDown`, and stops it there.
 
 | Key | Where | What it does |
 |---|---|---|
-| `x` | Units Table | Picks the focused row, or the row open in the drawer (`RowSelectionProvider`). |
+| `x` | Units or Spaces Table | Picks the focused row, or the row open in the drawer (`RowSelectionProvider`). |
 | `f` | Every page | Opens or closes the Functions panel, which lists the picked Units. The panel handles it. With focus in the row panel, `f` is the panel's Run a Function instead: it picks the open Unit and opens the panel, never closes it ([`view-explorer-row-panel.md`](view-explorer-row-panel.md)). |
-| `c` | Units view | In compare mode: opens the picker for the next empty slot (nothing when all 5 are full). Focus in the drawer: opens the picker with the drawer's Unit in A. 2 or more rows picked: compares them (the first 5). 1 row picked: opens the picker with it in A. Else, with a row open in the drawer: opens the picker with it in A. (`CompareController`) |
-| ⇧-click | Units Table row or checkbox | Picks or unpicks a range. Every row in it takes the new state of the clicked row. The anchor stays, so a second ⇧-click resizes the same range. ⇧-click on a value (`data-vx-value`) keeps its cell-popover meaning. |
-| ⌘/Ctrl-click | Units Table row | Picks or unpicks the row. On the Unit name link, it opens the Unit in a new tab. In Board and Matrix, and in tables of Spaces or Resources, it still opens the row's page. |
-| ⌘/Ctrl+Enter | Focused Units Table row | Opens the Unit page, as ⌘-click on the Unit name link does. |
+| `c` | Units view | (A Spaces view: 2 or more rows picked compares them; nothing else.) In compare mode: opens the picker for the next empty slot (nothing when all 5 are full). Focus in the drawer: opens the picker with the drawer's Unit in A. 2 or more rows picked: compares them (the first 5). 1 row picked: opens the picker with it in A. Else, with a row open in the drawer: opens the picker with it in A. (`CompareController`) |
+| ⇧-click | Units or Spaces Table row or checkbox | Picks or unpicks a range. Every row in it takes the new state of the clicked row. The anchor stays, so a second ⇧-click resizes the same range. ⇧-click on a value (`data-vx-value`) keeps its cell-popover meaning. |
+| ⌘/Ctrl-click | Units or Spaces Table row | Picks or unpicks the row. On the name link, it opens the row's page in a new tab. In Board and Matrix, and in tables of Resources, it still opens the row's page. |
+| ⌘/Ctrl+Enter | Focused Units or Spaces Table row | Opens the row's page, as ⌘-click on the name link does. |
 | ↑/↓, Home, End | Picker | Move the highlight across the sections. Focus stays in the field. |
 | ↵ | Picker | Takes the highlighted Unit and closes. In `start` mode, it opens compare mode. |
 | ⇧↵ | Picker | Takes the highlighted Unit and stays open for the next slot. The field shows that slot's letter. The picker closes when slot E is full. In `start` mode, compare mode opens only on ↵ or when E is full. |
@@ -266,9 +298,11 @@ page too. See the compare section of [`components.md`](components.md).
 | `compare/usePickerSections.ts` | What the picker lists: suggestions, or the search results, and the load state. |
 | `compare/suggest.ts` | Pure: `buildPickerSections`, `searchUnits`, `innermostGroup`, `suggestForEmptySlot`, `upstreamAhead`. |
 | `compare/useCompareUnits.ts` | The per-slot reads, and the grid's input. |
+| `compare/useCompareSpaces.ts` | Compared Spaces: one list of their Units, one bulk read of their configuration, and the grid's input. |
+| `compare/space-columns.ts` | Pure: the Spaces' grid input (a column per Space, a row per Unit slug), slot faces, crumb, `spacesDiffer`. |
 | `compare/columns.ts` | Pure: `columnLabels`, `slugsDiffer`, `slotMeta`. |
 | `compare/unit-row.ts` | `idOf`, the UnitID of a Unit row, shared by the compare files. |
-| `model/compare.ts` | Pure: the `?compare=` codec, the slot operations, `withCompare`, `reconcileCompare`, `compareLinkNotice`. |
+| `model/compare.ts` | Pure: `comparesRows`, the `?compare=` codec, the slot operations, `withCompare`, `reconcileCompare`, `compareLinkNotice`. |
 | `model/selection.ts` | Pure: `RowSelection` and its operations, `compareSet`, `slotLetters`. |
 | `model/table-order.ts` | Pure: the Table's row order with no group folded (`orderedRows`, `orderedRowIds`). |
 | `state/RowSelectionProvider.tsx` | The selection per tab, `x`, the selection's Esc layer, and the fork copy. |
@@ -281,9 +315,9 @@ page too. See the compare section of [`components.md`](components.md).
 ## Tests
 
 - Pure (no server): `view-explorer-selection.pure.spec.ts`, `view-explorer-compare.pure.spec.ts`,
-  `view-explorer-compare-state.pure.spec.ts`. Run them with
+  `view-explorer-compare-state.pure.spec.ts`, `view-explorer-space-compare.pure.spec.ts`. Run them with
   `npx playwright test -c playwright.pure.config.ts` from `ui/`.
 - Browser (a live server and a test user): `view-explorer-selection.spec.ts`,
   `view-explorer-compare.spec.ts`, `view-explorer-compare-picker.spec.ts`,
-  `view-explorer-table.spec.ts`, `view-explorer-invoker-selection.spec.ts`.
+  `view-explorer-table.spec.ts`, `view-explorer-invoker-selection.spec.ts`, `view-explorer-space-compare.spec.ts`.
 - After a change in `src/pages/x/apps/compare/`, also run the `component-compare-*` specs.

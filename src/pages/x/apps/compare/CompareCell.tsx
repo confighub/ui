@@ -93,11 +93,13 @@ function kindWords(noun: CompareNoun): Record<CompareCellKind, string> {
 const KIND_WORDS: Record<CompareNoun, Record<CompareCellKind, string>> = {
   deployment: kindWords('deployment'),
   Unit: kindWords('Unit'),
+  Space: kindWords('Space'),
 };
 
 const BLOCK_WORDS: Record<CompareNoun, Record<EditBlockReason, string>> = {
   deployment: editBlockExplanations('deployment'),
   Unit: editBlockExplanations('Unit'),
+  Space: editBlockExplanations('Space'),
 };
 
 /**

@@ -42,6 +42,9 @@ import { newId } from '../state/initial';
 import { useResults } from '../state/results-context';
 import type { ColumnPrefs } from '../state/storage';
 import { useActiveTab, useWork } from '../state/useExplorer';
+import type { EntityRow } from '../model/fields';
+import type { GroupLevel } from '../model/grouping';
+import { type Pin, pinColumn, pinFilterKey } from '../model/pins';
 import { TextMode } from '../text/TextMode';
 import { useTextModeToggle } from '../text/useTextModeToggle';
 import { AddLensBox } from './AddLensBox';
@@ -52,6 +55,7 @@ import { LensLine, LensRow } from './LensRow';
 import { SortSection } from './SortSection';
 import { inLensLayer, modKey, noun } from './layer';
 import { Kbd, Section } from './parts';
+import { PinFilterRow, PinnedSection } from './PinnedSection';
 import { useLensData } from './useLensData';
 
 /**
@@ -78,21 +82,42 @@ const NARROW_QUERY = '(max-width:1359.95px)';
 
 const clampWidth = (w: number) => Math.min(COLUMN_MAX, Math.max(COLUMN_MIN, Math.round(w)));
 
+const NO_PINS: readonly Pin[] = [];
+
 export function LensColumn() {
   const { state, dispatch, storage, slots } = useExplorerContext();
   const tab = useActiveTab();
   const work = useWork();
   const server = useServerMatchStatus(work);
   useTextModeToggle();
-  const { derived, preview, setPreview } = useResults();
+  const { derived, preview, setPreview, railOpen, pinValues, pinLevels } = useResults();
+  // A group level on a pinned field, named by the field.
+  const pinGroups = useMemo(() => {
+    const out = new Map<string, { name: string; level: GroupLevel<EntityRow> }>();
+    for (const pin of work.fieldPins ?? []) {
+      const level = pinLevels.get(pinColumn(pin));
+      if (level) out.set(pinColumn(pin), { name: pin.label, level });
+    }
+    return out;
+  }, [work.fieldPins, pinLevels]);
   const data = useLensData();
-  const narrow = useMediaQuery(NARROW_QUERY, { noSsr: true });
+  const mediaNarrow = useMediaQuery(NARROW_QUERY, { noSsr: true });
+  // With a row open beside the rail, the column folds as on a narrow screen and opens only to float.
+  const narrow = mediaNarrow || railOpen;
 
   const [prefs, setPrefs] = useState(() => storage.readColumn());
   const [width, setWidth] = useState(() => clampWidth(prefs.width ?? COLUMN_DEFAULT_WIDTH));
   // Below 1360 px the column opens only if the viewer left it open there
   // before; that choice is kept apart from the wide layout's.
-  const [floatOpen, setFloatOpen] = useState(() => prefs.narrowOpen === true);
+  const [narrowOpen, setNarrowOpen] = useState(() => prefs.narrowOpen === true);
+  // Opened over the rail for this row only: never kept, and folded again when the rail closes.
+  const [railFloat, setRailFloat] = useState(false);
+  if (!railOpen && railFloat) setRailFloat(false);
+  const floatOpen = mediaNarrow ? narrowOpen : railFloat;
+  const setFloatOpen = useCallback(
+    (open: boolean) => (mediaNarrow ? setNarrowOpen(open) : setRailFloat(open)),
+    [mediaNarrow],
+  );
   // Text mode opened a column the viewer had folded; folding it again clears this.
   const [forcedOpen, setForcedOpen] = useState(false);
   const [pendingOpen, setPendingOpen] = useState<string | null>(null);
@@ -142,16 +167,16 @@ export function LensColumn() {
       if (narrow) setFloatOpen(true);
       else savePrefs({ collapsed: false, chosen: true });
     });
-  }, [narrow, savePrefs]);
+  }, [narrow, savePrefs, setFloatOpen]);
 
   const toggleCollapsed = useCallback(() => {
     setEdit(null);
     setForcedOpen(false);
     if (narrow) {
       setFloatOpen(!floatOpen);
-      savePrefs({ narrowOpen: !floatOpen });
+      if (mediaNarrow) savePrefs({ narrowOpen: !floatOpen });
     } else savePrefs({ collapsed: !collapsed, chosen: true });
-  }, [narrow, floatOpen, collapsed, savePrefs]);
+  }, [narrow, mediaNarrow, floatOpen, collapsed, savePrefs, setFloatOpen]);
 
   const focusAddLens = useCallback(() => {
     if (!inputRef.current) expand();
@@ -424,6 +449,17 @@ export function LensColumn() {
                   onRemove={() => removeLens(l.id)}
                 />
               ))}
+              {work.entity === 'Space' &&
+                (work.fieldPins ?? NO_PINS).map((pin) => (
+                  <PinFilterRow
+                    key={pin.id}
+                    pin={pin}
+                    count={derived.counts.perLens.get(pinFilterKey(pin.id))?.alone ?? null}
+                    reading={pinValues.loading}
+                    failed={pinValues.error}
+                    onClear={() => dispatch({ type: 'setPinFilter', pinId: pin.id, filter: undefined })}
+                  />
+                ))}
               {preview.map((p, i) => (
                 <Box
                   key={p.id}
@@ -471,21 +507,6 @@ export function LensColumn() {
                 </Box>
               ))}
             </Stack>
-            {!work.lenses.length && !preview.length && (
-              <Typography
-                sx={{
-                  fontSize: 12.5,
-                  color: 'text.disabled',
-                  px: 0.75,
-                  py: 0.5,
-                  lineHeight: 1.5,
-                }}
-                data-testid='vx-lens-empty'
-              >
-                No filters: every {noun(work.entity, 1)} shows. Type above, or click any value
-                in the table.
-              </Typography>
-            )}
             <ServerNotes
               lenses={work.lenses}
               errors={server.errors}
@@ -501,12 +522,19 @@ export function LensColumn() {
           groupBy={work.groupBy}
           rows={derived.rows}
           labelKeys={data.tokenCtx.labelKeys}
+          extra={pinGroups}
         />
         <SortSection
           entity={work.entity}
           sort={work.sort}
           labelKeys={data.tokenCtx.labelKeys}
         />
+        {work.entity === 'Space' && (
+          <PinnedSection
+            pins={work.fieldPins ?? NO_PINS}
+            onUnpin={(pinId) => dispatch({ type: 'removeFieldPin', pinId })}
+          />
+        )}
       </Box>
       {!narrow && !textMode && (
         <Box
@@ -562,7 +590,7 @@ export function LensColumn() {
       onExpand={() => {
         expand();
         // Opening from the rail is the viewer's choice; below 1360 px it is kept for the next visit.
-        if (narrow) savePrefs({ narrowOpen: true });
+        if (mediaNarrow) savePrefs({ narrowOpen: true });
       }}
       onExpandToFilter={() => {
         expand();
@@ -606,7 +634,7 @@ export function LensColumn() {
               if (inLensLayer(e.target)) return;
               // Close, and let the press go on to do what it was for: nothing here stops it.
               setFloatOpen(false);
-              savePrefs({ narrowOpen: false });
+              if (mediaNarrow) savePrefs({ narrowOpen: false });
               setEdit(null);
             }}
           >

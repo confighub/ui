@@ -16,8 +16,159 @@ their own tabs. Summary has three parts:
   focusable and says why.
 - **The group.** The counts of the Unit's group, in the words of the table's Status column, and
   the next Unit that needs attention.
+- **Details.** The view's columns for this Unit, each with a quiet column mark, then its display
+  name, labels, Created and Updated where the view has no column for them
+  (`components/DetailsList.tsx`; the lines are built in `ResultsPane`'s `details`). The Details tab
+  of a Space with no Component lists only the column lines.
 
-The panel is 480px wide (`ROW_PANEL_WIDTH`, `results/ResultsPane.tsx`).
+In the Board and Matrix layouts the panel is 480px wide (`ROW_PANEL_WIDTH`,
+`results/ResultsPane.tsx`). In the Table layout it takes the width the rail leaves (below).
+
+## The rail (Table layout)
+
+A row opened in the Table layout folds the table into a **rail** at the left, 300px wide
+(`RAIL_WIDTH`), and the panel takes the rest of the width. It is the same `ExplorerTable`
+(`rail` prop), so its folds, its selection and its place in the list stay.
+
+- **Rows.** One line each (`RAIL_ROW_HEIGHT`): the status mark and the name (`table/RailMark.tsx`,
+  the Board's and the Matrix's status colours). For Units and Spaces the mark is in the checkbox
+  track and gives way to the checkbox when the row is pointed at, focused or picked; a Resource row
+  (no checkbox) has it last. A Unit is named `space/unit`: the Space is a muted cell of its own, so
+  the name cell holds the slug alone. A Resource row also shows its type. Group headers take their
+  short form (`GroupHeaderRow compact`): no field name, counts as numbers.
+- **Checkboxes.** In the whole table every Unit and Space row shows its checkbox, an unticked box in
+  the theme's `grey.400` (the theme's own checkbox grey is too light for a table). A group header
+  has one too, which picks the group's rows, or takes them all out (`pickMany` / `unpickMany`).
+- **Head.** **Table** (`t`) and where the open row is ("12 of 265"). No column header.
+- **Move.** A click on a row, or ↑/↓ and j/k with focus on a rail row, opens the row above or below
+  and keeps the focus in the rail; in the panel they work as before.
+- **The whole table.** `t`, **Table**, a double-click on the rail's edge or a drag of it past 560px
+  shows the whole table and folds the panel to a 44px strip at the right (its name and `t`). The
+  panel stays mounted, hidden like the layout behind compare mode, so its tab and scroll are kept.
+  `t`, the strip, or opening a row brings the rail back. `t` is the page's Table-layout key: with a
+  row open in the Table layout it calls the slot `toggleRailTable` instead.
+- **Width.** The rail's edge drags between 240 and 640px; past 560px it lets go into the whole table.
+- **The lens column** folds to its 36px rail while the rail is shown, as below 1360px of window:
+  opened, it floats over the rail and folds again when the rail closes (`railOpen` in
+  `ResultsProvider`; not kept as a preference). Compare mode leaves it as it was: folded when
+  compare began beside the rail, open when it began from the whole table.
+
+## A Space row that is a Variant
+
+A Space with a Component opens the Components view's pane for it (`variant-panel/VariantPanel.tsx`):
+`AppComponentView` in `displayMode='pane'`, which draws the pane alone, filling the panel
+(`ComponentSidePane fill`), with the open row as its selection. It reads the Component's Spaces
+(`listComponentSpaces`, polled as on the Components page) and the Targets. A link in the pane to
+another Variant (Fix in origin, the pane's own selection) opens that Space's row. A Space with no
+Component keeps the Details tab. Picked Spaces compare as Units do, and compare mode covers an open
+Variant the same way ([`view-explorer-compare.md`](view-explorer-compare.md#comparing-spaces)). That
+is the one way to compare here: the pane's own Compare button and bar are left out (the pane shows
+them only when its host passes `onCompareSelectionChange`, as the Components page does).
+
+- **The title row** names the Component before the Variant (`alwaysNameComponent`) and has ↑ and ↓,
+  which open the row above or below, as the keys do (`titleActions`).
+- **Summary**, the first tab, which each Variant opens on (`ComponentSidePane summary`, drawn by
+  `variant-panel/VariantSummary.tsx`; the Components page has no Summary). The status from the
+  Component's `summary=true` counts (Gated, then Unreleased changes, then Stale; a Base is never
+  released), its causes and one primary action; the other actions; then **Details**: the view's
+  pinned fields of this Component first (the value here, set here against its upstream), the view's
+  columns, the other facts. Each action goes to the pane's tab that does it (`PaneSummaryApi.go`):
+  Gates, Releases, Configuration's Incoming scope (the upgrade) or Settings; an action the Variant
+  cannot take says why. **Create a Variant from this one** is the pane's own Create variant
+  (`PaneSummaryApi.createVariant`). A panel 760px wide or more puts the actions in a column beside
+  the status and the details (a container query on the Summary).
+- **The same place on the next Variant.** `ComponentSidePane keepPlaceOnSwitch` keeps the tab, the
+  scope and the open Units (matched by slug) on a move, and the pane's title rows stay in place (they
+  do not fold away on scroll), so a line's place in the list is its place on screen.
+  `variant-panel/place.ts` reads the top line as the list rests (Unit slug, resource section, field
+  path, offset) and finds it again on the next Variant, by those, never by position: the field,
+  else its resource, else the Unit. It waits for the new Variant's list (`data-space-id` on the
+  pane) and stops as soon as the reader scrolls.
+- **The lineage map** (`variant-panel/LineageMap.tsx`, model `lineage.ts`) sits under the pane's
+  title: the root, a row per Variant others take from (in promotion order: dev, test, uat, prod,
+  then by name), and under each its Variants as marks, worst first, in the Components view's mark
+  styles. It is drawn from each Space's `UpstreamSpaceID`, with the counts of a `summary=true`
+  read of the Component's Spaces. A click on a mark, a row's head or the root opens that Variant;
+  ← and → step in map order, from the panel and the rail. **Hide map** (`m`) folds it to one line:
+  the chain down to this Variant, "k of N under <Base>", the steps. The choice is kept in this
+  browser. `m` is the page's Matrix key: with a Variant open it calls the slot `toggleLineageMap`.
+- **The rail's marks** for Spaces are the map's: Gated (a ring), Unreleased changes, Stale, quiet; a
+  Space read without its counts has no mark.
+- **The Status column** of a Spaces view (`Status`, `spaceStatusLabel` in `model/fields.ts`) words
+  the same counts: Gated, Unreleased changes, Stale or Up to date, and nothing when the counts were
+  not read. Its `order` sorts and groups worst first ("Status worst first"). A view that shows it
+  asks the Space list for the counts (`summary`), as a count column does. The cell is one chip for
+  the worst condition, in the mark's colour, with "+N" for the others and the Unit counts on hover;
+  Up to date is plain text. It is the second default column of a Spaces view, in place of the
+  Unreleased units and Upgradable units columns, which stay in Add a column (under Units).
+- **One palette in a Spaces table.** The Status chips, the group headers' counts ("3 unreleased
+  units", in the rail as the rows' square marks) and the count columns use the Components view's
+  colours (`componentTheme.variation` for unreleased, `upgrade` for upgradable), as the rail's marks
+  and the lineage map do. Unit and Resource tables keep the explorer's status colours.
+- **Fold up to date** (the toolbar's toggle, a Spaces view in the Table layout) folds each group's
+  up-to-date Variants into one line after its other rows: "34 up to date" with the quiet mark
+  (`table/QuietRow.tsx`); a click opens it, and they follow it. It is part of the view
+  (`ViewDef.foldQuiet`, the annotation `ui.confighub.io/fold-quiet`, a link's draft, the change
+  list), and it makes the Space list ask for the counts, Status column or not. `foldQuiet` in
+  `model/grouping.ts` works on the flattened list, so only the table has folds; a group with fewer
+  than two quiet rows keeps them as rows. Open folds are kept per tab for the visit, as folded
+  groups are, and a move onto a folded Variant (↑ ↓, a reveal) opens its fold. Folding hides no
+  row from the filters: the count, the selection and ↑ ↓ still go over every row.
+
+## Pinned fields (a Spaces view)
+
+A field's hover card in a Variant's Configuration has **Pin as a column** (`FieldActions`, through
+`SpecSheet onTogglePin`, `ComponentSidePane onTogglePinField` and `AppComponentView`). A pin names
+the field by the Component, the Unit's slug, the resource's kind and name, and the path
+(`model/pins.ts`); the same field again is the same pin.
+
+- **Part of the view.** `ViewDef.fieldPins`, changed by the reducer's `addFieldPin` and
+  `removeFieldPin` (each a draft and an undo step), saved as one annotation each
+  (`ui.confighub.io/field-pin-N`, at most 8), and carried in a link's draft. Switching the entity
+  drops them. They are not `View.Columns`: the server does not compute them.
+- **Values.** `queries/usePinValues.ts`, read in `ResultsProvider`: the Units with the pinned slug in
+  the Spaces of the pin's Component (one chunked list), their configuration (one bulk read), and the
+  field found in each by resource and path (`variantValues.ts`'s `fieldValueInSheet`, as Inspect
+  does). Each value is compared with the same field in the Space's upstream (`UpstreamSpaceID`, now
+  read for every Space row): **set here** (bold on grey) or the same. A Variant without the field
+  says "none"; a Space of another Component shows nothing. Until the reads have answered, cells show
+  a placeholder, never "none".
+- **In the Variant's pane.** The pinned fields of the open Variant are at the top of Configuration
+  (`variant-panel/PinnedFields.tsx`, through `ComponentSidePane configTop`) and first in the
+  Summary's Details; in the list each pinned field carries a rust pin (`PinnedMark`, from the sheet
+  overlay's `pinned` keys, which `SpecSheet` finds with `isPinned`).
+- **Columns.** In the whole table, after the name (`table/PinColumn.tsx`). The head names the field
+  and, in the whole table, its resource; × unpins; a click opens its menu: how its values spread
+  over the shown Variants of the Component (each value and its count, how many set it here), **Show
+  in the config** and **Unpin**. In the rail, the pins that fit beside the name: the rail widens by
+  each pin's column while it takes at most half of the results (`pinsThatFit`); a header row names
+  them. The lens column lists the pins under Sort (`lenses/PinnedSection.tsx`), each with × to unpin.
+- **Filter by a pinned value.** In the pin's menu a value filters the rows to the Variants with
+  that value (a second click clears it), and **Only where it differs from upstream** to those that
+  set the field themselves; both can be on. The filter is the pin's (`Pin.filter`), saved in its
+  annotation and carried in a link. It is not a lens: the values are read in the browser, so it has
+  no WHERE and text mode does not show it. `ResultsProvider` adds each pin filter as one more match
+  set (`pinFilterKey`), beside the server's, so the rows and every count follow it; until the values
+  are read the set is unknown and filters nothing. The Filters list shows it with its count and ×
+  (`PinFilterRow`), the Pinned list says it, the column head has a filter mark, and the change list
+  names it. The menu counts its values over the rows the other filters let through.
+- **Group by a pinned value.** **Group by <field>** in the pin's menu adds the pin as a group level
+  (its key is the pin's column, `vx:pin:<id>`), after any others; the menu then offers to stop. The
+  level's values are the pin's values, so `ResultsProvider` builds one level per pin (`pinLevels`)
+  and every place that builds the groups takes it (`groupLevelsFor`'s `extra`): the table, its
+  order for ↑ ↓ and the slot letters, and the compare rail. Spaces of other Components, and every
+  row until the values are read, go to the empty group. The group header and the Group list name
+  the field; a group's value filters by it, as the menu's values do. A saved View writes the key by
+  the pin's place (`positionalPinKey`, the id a saved View gives the pin), and the comparison that
+  marks a view changed sees pins by place too. Unpinning drops the pin's group level.
+- **To the field.** A click on a pinned value opens that Variant on Configuration at the field; Show
+  in the config does it on the open Variant, or the first of the Component. `ResultsPane`'s
+  `showPin` opens the row and sends a `PinReveal`, which it clears once the panel has handled it
+  (`onPinRevealDone`), so a panel mounted later never acts on it again; the Variant's panel asks the pane for
+  Configuration (`paneTabFocus`, the pane's `tabFocus`) and `place.ts`'s `revealField` opens the
+  Unit, scrolls to the field by its resource and path, and marks it for a moment. A pinned field's
+  name in the Summary or at the top of Configuration does the same in the open Variant.
+
 
 ## Layers
 

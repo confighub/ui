@@ -34,6 +34,12 @@ export const PencilIcon = () => (
     <path d='M10.5 2.5l3 3-8 8H2.5v-3z' />
   </svg>
 );
+const PinIcon = ({ on }: { on?: boolean }) => (
+  <svg viewBox='0 0 16 16' width='14' height='14' fill={on ? 'currentColor' : 'none'} stroke='currentColor' strokeWidth='1.5' strokeLinejoin='round' aria-hidden>
+    <path d='M6 2h4l-.5 4 2.5 2.5H4L6.5 6z' />
+    <path d='M8 8.5V14' fill='none' />
+  </svg>
+);
 const InspectIcon = () => (
   <svg viewBox='0 0 16 16' width='14' height='14' fill='none' stroke='currentColor' strokeWidth='1.5' aria-hidden>
     <circle cx='7' cy='7' r='4.5' />
@@ -80,6 +86,9 @@ interface FieldActionsProps {
   onToggleKeep: () => void;
   onToggleRemove: () => void;
   onInspect: () => void;
+  /** Show this field as a column of the View explorer's Spaces view; absent elsewhere. */
+  onTogglePin?: () => void;
+  pinned?: boolean;
 }
 
 /** The action row at the foot of a value's hover card: text buttons with their icons, easy to hit. */
@@ -92,6 +101,8 @@ export const FieldActions = memo(function FieldActions({
   onToggleKeep,
   onToggleRemove,
   onInspect,
+  onTogglePin,
+  pinned = false,
 }: FieldActionsProps) {
   return (
     <div
@@ -130,6 +141,12 @@ export const FieldActions = memo(function FieldActions({
         <LockIcon open={kept} />
         {kept ? 'Let merges update this' : 'Keep on merge'}
       </Button>
+      {onTogglePin && (
+        <Button size='small' data-testid='field-action-pin' aria-pressed={pinned} onClick={onTogglePin} sx={buttonSx}>
+          <PinIcon on={pinned} />
+          {pinned ? 'Unpin column' : 'Pin as a column'}
+        </Button>
+      )}
       <span
         aria-hidden
         data-testid='field-actions-divider'

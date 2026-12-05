@@ -77,6 +77,8 @@ export function referencedFields(def: ViewDef): string[] {
   names.add(def.matrix.rows);
   names.add(def.matrix.cols);
   for (const l of def.lenses) if (l.kind === 'field') names.add(l.field);
+  // Folding the up-to-date Variants reads their status, whether or not a column shows it.
+  if (def.foldQuiet) names.add('Status');
   return [...names];
 }
 
@@ -131,7 +133,7 @@ export function useUniverseRows(def: ViewDef, saved: SavedView | undefined): Uni
 
   // Labels always: they are small, and the board's default lanes and the label fields offered come from them.
   const spaceFields = useMemo(
-    () => spaceQueryFields(['Slug', 'DisplayName', 'UpdatedAt', 'CreatedAt', 'Component', 'Labels.*', ...fields]),
+    () => spaceQueryFields(['Slug', 'DisplayName', 'UpdatedAt', 'CreatedAt', 'Component', 'UpstreamSpaceID', 'Labels.*', ...fields]),
     // fieldsKey stands for `fields`, which is a new array on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [fieldsKey],

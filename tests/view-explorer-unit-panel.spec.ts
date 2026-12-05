@@ -148,7 +148,7 @@ test.describe('the row panel of a Unit', () => {
     expect(problems, 'no console errors or React warnings').toEqual([]);
   });
 
-  test('a Unit opens on its Summary, with no Details tab; a Space keeps Details', async ({ page }) => {
+  test('a Unit opens on its Summary, its details last; a Variant opens its Component pane on its Summary; another Space keeps Details', async ({ page }) => {
     await rowOf(page, 'ok').locator('[data-column="Slug"]').click();
     await expect(panel(page)).toHaveAttribute('aria-label', 'Row details: ok');
     await expect(panel(page).getByRole('tab', { name: 'Summary' })).toHaveAttribute('aria-selected', 'true');
@@ -157,11 +157,24 @@ test.describe('the row panel of a Unit', () => {
     await expect(panel(page).getByTestId('vx-unit-sub')).toContainText(`Space ${seed.spaceA.slug}`);
     await expect(panel(page).getByTestId('vx-unit-sub')).toContainText(`Target ${seed.spaceA.slug}-t`);
     await expect(panel(page).getByRole('link', { name: 'Open Unit page' })).toHaveAttribute('href', new RegExp(`/units/${seed.spaceA.id}/${seed.unitIds.ok}`));
+    // The Summary ends with the details: the view's columns, each marked as one.
+    const unitLine = panel(page).getByTestId('vx-unit-details-section').locator('[data-testid="vx-detail"][data-label="Unit"]');
+    await expect(unitLine).toHaveAttribute('data-kind', 'column');
+    await expect(unitLine).toContainText('ok');
     await page.keyboard.press('Escape');
 
     await page.getByTestId('vx-entity').click();
     await page.getByRole('menuitem', { name: 'Spaces' }).click();
+    // A is a Variant of the seed's Component: its panel is the Components view's pane for it.
     await rows(page).filter({ hasText: seed.spaceA.slug }).first().locator('[data-column="Slug"]').click();
+    await expect(panel(page).getByTestId('component-side-pane')).toBeVisible();
+    await expect(panel(page).getByTestId('component-pane-tab-summary')).toHaveAttribute('aria-selected', 'true');
+    await expect(panel(page).getByRole('tab', { name: 'Details' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(panel(page)).toHaveCount(0);
+
+    // B belongs to no Component: it keeps the Details tab.
+    await rows(page).filter({ hasText: seed.spaceB.slug }).first().locator('[data-column="Slug"]').click();
     await expect(panel(page).getByRole('tab', { name: 'Details' })).toHaveAttribute('aria-selected', 'true');
     await expect(panel(page).getByRole('tab', { name: 'Summary' })).toHaveCount(0);
   });

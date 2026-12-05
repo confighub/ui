@@ -66,16 +66,14 @@ test.describe('view explorer row selection', () => {
     expect(problems, 'no console errors or React warnings').toEqual([]);
   });
 
-  test('the checkbox shows on hover and stays on a picked row; a click picks without opening the drawer', async ({ page }) => {
+  test('the checkbox shows on every row of the table; a click picks without opening the drawer', async ({ page }) => {
     await openExplorer(page, `/x/view-explorer?view=${await view()}`);
     await expect(rows(page)).toHaveCount(3);
     await page.mouse.move(0, 0);
-    expect(await opacity(pick(page, 'alpha'))).toBe('0');
-    // Hidden from sight only: it keeps its name.
-    await expect(pick(page, 'alpha').getByRole('checkbox', { name: 'Select alpha' })).toBeAttached();
+    // In the table it is always there, an unticked box in the quiet grey, not only on hover.
+    expect(await opacity(pick(page, 'alpha'))).toBe('1');
+    await expect(pick(page, 'alpha').getByRole('checkbox', { name: 'Select alpha' })).toBeVisible();
 
-    await row(page, 'alpha').hover();
-    await expect.poll(() => opacity(pick(page, 'alpha'))).toBe('1');
     await pick(page, 'alpha').click();
     await expect(row(page, 'alpha')).toHaveAttribute('data-picked', 'true');
     await expect(page.getByTestId('vx-row-panel')).toHaveCount(0);
@@ -88,7 +86,7 @@ test.describe('view explorer row selection', () => {
 
     await page.mouse.move(0, 0);
     await expect.poll(() => opacity(pick(page, 'alpha'))).toBe('1');
-    expect(await opacity(pick(page, 'beta'))).toBe('0');
+    expect(await opacity(pick(page, 'beta'))).toBe('1');
 
     // A plain click on a row still opens the drawer.
     await nameCell(page, 'beta').click();
@@ -135,6 +133,26 @@ test.describe('view explorer row selection', () => {
     // ⇧-click on a picked row unpicks the range from the anchor (alpha, the row last clicked).
     await nameCell(page, 'beta').click({ modifiers: ['Shift'] });
     expect(await pickedSlugs(page)).toEqual(['gamma']);
+  });
+
+  test('a group\'s checkbox picks every row of the group, then none; part picked shows as part', async ({ page }) => {
+    await openExplorer(page, `/x/view-explorer?view=${await view({ groupBy: 'Space' })}`);
+    await expect(rows(page)).toHaveCount(3);
+    const group = page.getByTestId('vx-group-row').first().getByTestId('vx-group-pick').getByRole('checkbox');
+    await expect(group).toBeVisible();
+    await expect(group).not.toBeChecked();
+    await group.click();
+    await expect(group).toBeChecked();
+    expect(await pickedSlugs(page)).toEqual(['alpha', 'beta', 'gamma']);
+    await pick(page, 'beta').click();
+    await expect(group).toHaveAttribute('data-indeterminate', 'true');
+    // Part picked: the click picks the rest.
+    await group.click();
+    expect(await pickedSlugs(page)).toEqual(['alpha', 'beta', 'gamma']);
+    await group.click();
+    expect(await pickedSlugs(page)).toEqual([]);
+    // The group's checkbox picks; it does not fold the group.
+    await expect(page.getByTestId('vx-group-row').first()).toHaveAttribute('data-collapsed', 'false');
   });
 
   test('x picks the focused row, the header checkbox picks every shown row, Clear and Esc empty it', async ({ page }) => {
@@ -217,14 +235,16 @@ test.describe('view explorer row selection', () => {
     await expect(bar(page)).toHaveCount(0);
     await expect(page.getByTestId('vx-layout-board')).toHaveAttribute('aria-pressed', 'true');
 
-    // Spaces have no checkbox track and no selection bar; back on a Units table the selection is there.
+    // A Spaces table has a track of its own: the picked Units are not Spaces, so nothing is picked there and
+    // there is no selection bar; back on a Units table the selection is there.
     await page.getByTestId('vx-entity').click();
     await page.getByRole('menuitem', { name: 'Spaces' }).click();
     await expect(page.getByTestId('vx-entity')).toHaveText(/Spaces/);
     await page.getByTestId('vx-layout-table').click();
     await expect(page.getByTestId('vx-table')).toBeVisible();
-    await expect(page.getByTestId('vx-row-pick')).toHaveCount(0);
-    await expect(page.getByTestId('vx-pick-all')).toHaveCount(0);
+    await expect(page.getByTestId('vx-pick-all')).toHaveCount(1);
+    await expect(page.getByTestId('vx-row-pick').first()).toBeAttached();
+    await expect(page.locator('[data-testid="vx-row"][data-picked="true"]')).toHaveCount(0);
     await expect(bar(page)).toHaveCount(0);
     await page.getByTestId('vx-entity').click();
     await page.getByRole('menuitem', { name: 'Units' }).click();

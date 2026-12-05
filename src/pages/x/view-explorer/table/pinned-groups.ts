@@ -1,6 +1,6 @@
 // Copyright (C) ConfigHub, Inc.
 // SPDX-License-Identifier: MIT
-import type { FlatItem, GroupNode } from '../model/grouping';
+import type { GroupNode, TableItem } from '../model/grouping';
 
 /**
  * Which group headers stay pinned under the column header while the table
@@ -22,7 +22,7 @@ export interface GroupSpans {
   parents: readonly number[];
 }
 
-export function groupSpans<R>(items: readonly FlatItem<R>[], sizeOf: (item: FlatItem<R>) => number): GroupSpans {
+export function groupSpans<R>(items: readonly TableItem<R>[], sizeOf: (item: TableItem<R>) => number): GroupSpans {
   const starts = new Array<number>(items.length + 1);
   const ends = new Array<number>(items.length).fill(-1);
   const parents = new Array<number>(items.length).fill(-1);
@@ -76,7 +76,7 @@ function itemAt(starts: readonly number[], count: number, offset: number): numbe
  * covered by the inner one of its last subgroup.
  */
 export function pinnedGroups<R>(
-  items: readonly FlatItem<R>[],
+  items: readonly TableItem<R>[],
   spans: GroupSpans,
   scrollTop: number,
   headerHeight: number,

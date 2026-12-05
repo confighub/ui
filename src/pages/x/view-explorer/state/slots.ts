@@ -61,6 +61,13 @@ export interface ExplorerSlots {
   startLens: (request: { field: string; anchorEl?: HTMLElement }) => void;
   /** Switch the column to text mode, selecting one lens's conjunct when given. */
   openTextMode: (request?: { selectLensId?: string }) => void;
+  /**
+   * With a row open in the Table layout: the whole table (the panel folds to a strip), or the rail
+   * and the panel again. False when no row is open there, so `t` keeps its own meaning.
+   */
+  toggleRailTable: () => boolean;
+  /** With a Variant open in the panel: fold its lineage map to one line, or show it whole. False otherwise. */
+  toggleLineageMap: () => boolean;
 }
 
 export type SlotName = keyof ExplorerSlots;
@@ -76,4 +83,6 @@ export const NOOP_SLOTS: ExplorerSlots = {
   openTextMode: () => undefined,
   startLens: () => undefined,
   openRow: () => undefined,
+  toggleRailTable: () => false,
+  toggleLineageMap: () => false,
 };

@@ -4,8 +4,11 @@
 import { createContext, useContext } from 'react';
 
 import type { DerivedRows } from '../queries/useDerivedRows';
+import type { PinValues } from '../queries/usePinValues';
 import type { UniverseResult } from '../queries/useUniverseRows';
 import type { SavedView } from '../queries/useViews';
+import type { EntityRow } from '../model/fields';
+import type { GroupLevel } from '../model/grouping';
 import type { Lens, ViewDef } from '../model/types';
 
 export interface ResultsValue {
@@ -17,6 +20,16 @@ export interface ResultsValue {
   /** Lenses shown as if added (a suggestion under the pointer); never part of the tab, never a draft. */
   preview: readonly Lens[];
   setPreview: (lenses: readonly Lens[]) => void;
+  /**
+   * A row is open in the Table layout, so the table is drawn as a rail beside the panel. The lens
+   * column folds while it is, as on a narrow screen, so the panel has the room.
+   */
+  railOpen: boolean;
+  setRailOpen: (open: boolean) => void;
+  /** The values of the view's pinned fields, per Space (a Spaces view). */
+  pinValues: PinValues;
+  /** A group level for each pinned field, by its group key (`vx:pin:<id>`): its value in each Variant. */
+  pinLevels: ReadonlyMap<string, GroupLevel<EntityRow>>;
 }
 
 export const ResultsContext = createContext<ResultsValue | null>(null);

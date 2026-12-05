@@ -12,6 +12,7 @@ import {
   useRef,
   useState,
   useTransition,
+  type ReactNode,
 } from 'react';
 
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
@@ -167,7 +168,7 @@ const CHROME_FOLD_LOCK_MS = 80;
  * own rust-accent, Manrope, dense idiom rather than inheriting a mismatched
  * look.
  */
-type PaneContentTab = 'config' | 'releases' | 'readme' | 'gates' | 'settings';
+type PaneContentTab = 'summary' | 'config' | 'releases' | 'readme' | 'gates' | 'settings';
 
 const PaneTabs = styled(Tabs)({
   minHeight: 36,
@@ -507,6 +508,54 @@ export interface ComponentSidePaneProps {
    * one that has none: both read as an empty string, and only this says which.
    */
   isUnitDataFetching?: boolean;
+  /**
+   * Fill the parent box: no resize edge and no left border. The View explorer's row panel, which
+   * places and sizes it. `width` is still the drawn width, for the pane's narrow layouts.
+   */
+  fill?: boolean;
+  /**
+   * Moving to another Variant keeps the tab, the scope and the open Units (matched by slug), so
+   * Variants can be read one after another at the same place: the View explorer's panel. The
+   * Components page starts each Variant afresh.
+   */
+  keepPlaceOnSwitch?: boolean;
+  /** Drawn under the title row and above the tabs (the View explorer's lineage map). */
+  belowTitle?: ReactNode;
+  /**
+   * A Summary tab, the first, which a Variant opens on: the View explorer's status, actions and
+   * details of the Variant. Its actions go to the pane's tabs through `pane`. The Components page
+   * has none.
+   */
+  summary?: (pane: PaneSummaryApi) => ReactNode;
+  /** Drawn at the top of Configuration's list (the View explorer's pinned fields). */
+  configTop?: ReactNode;
+  /** The host's buttons in the title row, and the Component's name before the Variant's even in a one-Component graph. */
+  titleActions?: ReactNode;
+  alwaysNameComponent?: boolean;
+  /** Show a field of a Unit as a column of the View explorer's Spaces view; absent elsewhere. */
+  onTogglePinField?: (field: PaneField) => void;
+  isPinnedField?: (field: PaneField) => boolean;
+}
+
+/** Where a Summary's action takes the reader: a tab, or Configuration's Incoming scope (the upgrade). */
+export type PaneGoal = 'incoming' | 'config' | 'releases' | 'gates' | 'settings';
+
+export interface PaneSummaryApi {
+  go: (to: PaneGoal) => void;
+  /** The pane can go there for this Variant: it has Releases, gates, or changes to take. */
+  has: (to: PaneGoal) => boolean;
+  /** The Target the Variant releases to, by name. */
+  targetName?: string;
+  /** Start a new Variant that takes from this one (the title row's Create variant), where the pane offers it. */
+  createVariant?: () => void;
+}
+
+/** A field of the open Variant: its Unit (by slug, the same in every Variant), resource and path. */
+export interface PaneField {
+  unitSlug: string;
+  kind?: string;
+  name?: string;
+  path: string;
 }
 
 // ============================================================================
@@ -607,6 +656,15 @@ export const ComponentSidePane = memo(
     compareDeploymentIds,
     onCompareSelectionChange,
     isUnitDataFetching,
+    fill = false,
+    keepPlaceOnSwitch = false,
+    belowTitle,
+    summary,
+    configTop,
+    titleActions,
+    alwaysNameComponent = false,
+    onTogglePinField,
+    isPinnedField,
   }: ComponentSidePaneProps) => {
     const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
     // The unit selected for the inline details pane. Local presentation state —
@@ -650,7 +708,10 @@ export const ComponentSidePane = memo(
     // Which pane-content tab is showing — only meaningful when the tab bar
     // renders (a Space with neither a release target nor a README never
     // renders it, so this stays 'config').
-    const [activeTab, setActiveTab] = useState<PaneContentTab>('config');
+    // A pane with a Summary opens each Variant on it; else on Configuration.
+    const hasSummary = summary !== undefined;
+    const homeTab: PaneContentTab = hasSummary ? 'summary' : 'config';
+    const [activeTab, setActiveTab] = useState<PaneContentTab>(homeTab);
     // The Settings tab shows the Space settings sheet. Deliberately NOT an early return: it
     // renders absolutely positioned over the content band, with the Configuration content still
     // mounted under it, so the staged edits there never unmount while it is open.
@@ -867,7 +928,7 @@ export const ComponentSidePane = memo(
     // In a graph of several Components every Component has a "prod", so the
     // header says which Component the open node belongs to.
     const multiComponent = useMemo(() => isMultiComponent(deployments), [deployments]);
-    const headerComponent = multiComponent ? selectedDeployment?.componentName : undefined;
+    const headerComponent = multiComponent || alwaysNameComponent ? selectedDeployment?.componentName : undefined;
     const canRelease = !!selectedDeployment?.releaseTargetId;
     // The Gates tab is for any Variant whose Triggers found something, released or not: what fails
     // them is wrong with its configuration either way. Its count is read for the tab badge even
@@ -1109,6 +1170,28 @@ export const ComponentSidePane = memo(
       setCompareBarRequested(true);
     }, [isCompareBarOpen, isComparing, onCompareSelectionChange, activeTab, handleTabChange]);
     const isNarrowPane = width < NARROW_PANE_PX;
+    const summaryApi: PaneSummaryApi = {
+      go: (to) => {
+        if (to !== 'incoming') {
+          handleTabChange(to);
+          return;
+        }
+        if (!handleTabChange('config')) return;
+        setFilterModeWithStaging('incoming');
+        setScopeFilter(null);
+      },
+      has: (to) =>
+        to === 'releases'
+          ? canRelease && !!release
+          : to === 'gates'
+            ? hasGates === true
+            : to === 'incoming'
+              ? upgradeEntries.length > 0 || !!hasUpgradableUnits
+              : true,
+      targetName: selectedDeployment?.releaseTargetName,
+      createVariant:
+        onCreateVariant && selectedDeployment ? () => onCreateVariant(selectedDeployment.deploymentId) : undefined,
+    };
 
     // The title and tabs rows go away once the Configuration list has scrolled down past them,
     // and come back on any scroll up. Kept per tab and node, so another tab or node opens with
@@ -1123,7 +1206,9 @@ export const ComponentSidePane = memo(
     const handleChromeScroll = useCallback(
       (e: React.UIEvent<HTMLElement>) => {
         const el = e.target;
-        if (!(el instanceof HTMLElement) || !el.hasAttribute('data-chrome-scroll')) return;
+        // Where the place is kept across Variants (the View explorer), the rows stay: a line's
+        // place in the list is then its place on screen, on this Variant and the next.
+        if (keepPlaceOnSwitch || !(el instanceof HTMLElement) || !el.hasAttribute('data-chrome-scroll')) return;
         const memo = chromeScroll.current;
         const top = el.scrollTop;
         const delta = top - memo.top;
@@ -1149,7 +1234,7 @@ export const ComponentSidePane = memo(
           fold(false, memo.height);
         }
       },
-      [chromeAway, chromeKey],
+      [chromeAway, chromeKey, keepPlaceOnSwitch],
     );
     useLayoutEffect(() => {
       const shift = chromeShift.current;
@@ -1768,11 +1853,16 @@ export const ComponentSidePane = memo(
     // fires when the selected id actually changes).
     useEffect(() => {
       const selectedId = selectedDeploymentIds.values().next().value;
-      if (selectedId === prevSelectedIdRef.current) return;
+      const previousId = prevSelectedIdRef.current;
+      if (selectedId === previousId) return;
       prevSelectedIdRef.current = selectedId;
       if (selectedId === undefined) return; // selection cleared; pane is unmounting anyway
-      setFilterMode(hasUpgradableUnits ? 'incoming' : 'all');
-      setScopeFilter(null);
+      // Kept (the View explorer): the scope, the tab and the open Units go on to the next Variant.
+      const keep = keepPlaceOnSwitch && previousId !== undefined;
+      if (!keep) {
+        setFilterMode(hasUpgradableUnits ? 'incoming' : 'all');
+        setScopeFilter(null);
+      }
       resetStaging();
       autoStagedRef.current = new Set();
       setEntryTicks((prev) => (prev.size ? new Map() : prev));
@@ -1783,7 +1873,8 @@ export const ComponentSidePane = memo(
       setCompareBarRequested(false);
       // Land back on the Configuration tab for the newly-selected node —
       // a manually-chosen Releases tab shouldn't stick across node switches.
-      setActiveTab('config');
+      // Kept, the tab stays; a tab the new node lacks falls back below.
+      if (!keep) setActiveTab(homeTab);
       // A half-typed release name/notes for the PREVIOUS node's release must
       // never leak into the newly-selected node's publish.
       setIsNamingExpanded(false);
@@ -1804,8 +1895,24 @@ export const ComponentSidePane = memo(
       // the user never opened them on, and a leaked collapse would hold a row
       // shut against the incoming-upgrade rule — so a newly selected node must
       // start from the pane's own default, fully collapsed.
-      setForcedExpandedGroups((prev) => (prev.size ? new Set() : prev));
-      setCollapsedGroups((prev) => (prev.size ? new Set() : prev));
+      if (keep) {
+        // Open and folded Units carry over by slug: the same Unit in the next Variant.
+        const slugOf = new Map((unitsByDeployment.get(previousId) ?? []).map((u) => [u.unitId, u.slug]));
+        const idBySlug = new Map((unitsByDeployment.get(selectedId) ?? []).map((u) => [u.slug, u.unitId]));
+        const carry = (prev: Set<string>) => {
+          const next = new Set<string>();
+          prev.forEach((id) => {
+            const to = idBySlug.get(slugOf.get(id) ?? '');
+            if (to) next.add(to);
+          });
+          return next;
+        };
+        setForcedExpandedGroups(carry);
+        setCollapsedGroups(carry);
+      } else {
+        setForcedExpandedGroups((prev) => (prev.size ? new Set() : prev));
+        setCollapsedGroups((prev) => (prev.size ? new Set() : prev));
+      }
       // Same for the oversized-unit opt-in: "render this one anyway" is a
       // decision about the node the user is looking at, not a standing
       // preference. Carrying it across nodes would silently re-introduce the
@@ -1818,7 +1925,7 @@ export const ComponentSidePane = memo(
       // a standing preference, and the pane's own default must be Tree view
       // (components.md rule 13) every time a node is opened.
       setSourceOverrideUnitIds((prev) => (prev.size ? new Set() : prev));
-    }, [selectedDeploymentIds, hasUpgradableUnits, resetStaging]);
+    }, [selectedDeploymentIds, hasUpgradableUnits, resetStaging, keepPlaceOnSwitch, unitsByDeployment, homeTab]);
 
     // Honor a status-chip peek's deep-link to a specific tab. Runs AFTER the
     // node-switch reset above (later effect wins), so a chip that opens a NEW
@@ -2270,6 +2377,8 @@ export const ComponentSidePane = memo(
       <PaneContainer
         ref={containerRef}
         data-testid='component-side-pane'
+        // Which Variant the pane shows now: a caller that waits for the next Variant's content reads it.
+        data-space-id={selectedDeployment?.deploymentId}
         $width={width}
         $isResizing={isResizing}
         className={showUpgradePreview ? 'pane-upgrade-preview' : undefined}
@@ -2286,13 +2395,17 @@ export const ComponentSidePane = memo(
           '&.pane-upgrade-preview .upgrade-pill-blocked': {
             opacity: 1,
           },
+          // Filling a box that draws its own edges (the View explorer's panel).
+          ...(fill ? { width: '100%', borderLeft: 0, transition: 'none' } : {}),
         }}
       >
-        <ResizeHandle
-          data-testid='component-side-pane-resize'
-          onMouseDown={handleResizeStart}
-          onDoubleClick={handleResizeDoubleClick}
-        />
+        {!fill && (
+          <ResizeHandle
+            data-testid='component-side-pane-resize'
+            onMouseDown={handleResizeStart}
+            onDoubleClick={handleResizeDoubleClick}
+          />
+        )}
 
         {/* The title and tabs rows. They go away once the Configuration list scrolls down past
             them, and any scroll up brings them back; the filter row and the resource heading
@@ -2311,7 +2424,8 @@ export const ComponentSidePane = memo(
             clusterUnit={clusterUnitPath && clusterUnit?.Slug ? { slug: clusterUnit.Slug, path: clusterUnitPath } : undefined}
             narrow={isNarrowPane}
             compare={
-              selectedDeployment && compareOptions.length > 1
+              // Only where the host compares (the Components page); the View explorer compares from its table.
+              selectedDeployment && compareOptions.length > 1 && onCompareSelectionChange
                 ? { pressed: isCompareBarOpen, onToggle: handleCompareToggle }
                 : undefined
             }
@@ -2319,8 +2433,11 @@ export const ComponentSidePane = memo(
               onCreateVariant && selectedDeployment ? () => onCreateVariant(selectedDeployment.deploymentId) : undefined
             }
             onClose={onClose}
+            actions={titleActions}
           />
-          {/* Every Variant has Configuration and Settings; Releases when it has a release Target,
+          {belowTitle}
+          {/* A Summary first where the host gives one (the View explorer).
+              Every Variant has Configuration and Settings; Releases when it has a release Target,
               Readme when it has a README.md Unit or Readme annotation, and Gates when its Triggers
               found something. */}
           <PaneTabs
@@ -2330,6 +2447,7 @@ export const ComponentSidePane = memo(
             scrollButtons={false}
             aria-label='Side pane content'
           >
+            {hasSummary && <PaneTab label='Summary' value='summary' data-testid='component-pane-tab-summary' />}
             <PaneTab label='Configuration' value='config' data-testid='component-pane-tab-config' />
             {canRelease && release && (
               <PaneTab
@@ -2466,6 +2584,12 @@ export const ComponentSidePane = memo(
               componentUnits={componentGateUnits}
               componentSpaceIds={componentSpaceIds}
             />
+          </PaneContent>
+        )}
+
+        {activeTab === 'summary' && hasSummary && (
+          <PaneContent sx={{ padding: 0, gap: 0 }} data-testid='component-pane-summary'>
+            {summary?.(summaryApi)}
           </PaneContent>
         )}
 
@@ -2615,6 +2739,7 @@ export const ComponentSidePane = memo(
           // The container the Unit cards' narrow-pane rules read, on the quiet ground the cards sit on.
           sx={{ containerType: 'inline-size', background: componentTheme.bgSubtle }}
         >
+          {activeTab === 'config' && configTop}
           {selectedDeployment && (
             <ChangeSetWaitNotice
               deployment={selectedDeployment}
@@ -2785,6 +2910,8 @@ export const ComponentSidePane = memo(
               <UnitRow
                 key={unit.unitId}
                 data-testid='unit-card'
+                // The Unit across Variants, for keeping the reader's place on a switch.
+                data-unit-slug={unit.slug}
                 // The source view is always rendered fully opaque, so we only
                 // tag unchanged units with the dim class in diff view. The
                 // upgrade-preview dim (.pane-upgrade-preview .unit-unchanged)
@@ -2919,6 +3046,8 @@ export const ComponentSidePane = memo(
                         <SpecSheet
                           unit={unit}
                           filterText={filterText}
+                          onTogglePin={onTogglePinField}
+                          isPinned={isPinnedField}
                           scope={
                             filterMode === 'incoming' || filterMode === 'changeset'
                               ? 'incoming'

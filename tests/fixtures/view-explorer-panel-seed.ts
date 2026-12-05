@@ -93,7 +93,9 @@ export async function seedPanel(page: Page): Promise<PanelSeed> {
   const remove = async () => {
     const failed: string[] = [];
     for (const id of spaces) {
-      const response = await hubApi.delete(`/api/space/${id}`, { params: { recursive: 'true' } });
+      // Forced: a released Unit can hold a delete gate. Detached: A's Unit is linked to U's, so either
+      // order of the deletes would otherwise leave a reference that refuses one of them.
+      const response = await hubApi.delete(`/api/space/${id}`, { params: { recursive_force: 'true', detach: 'true' } });
       if (!response.ok()) failed.push(`Space ${id}: ${response.status()} ${await response.text()}`);
     }
     if (componentId) {

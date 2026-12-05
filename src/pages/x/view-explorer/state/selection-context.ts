@@ -4,8 +4,9 @@
 import { createContext, useContext } from 'react';
 
 /**
- * The rows picked in the Table of the active tab. Only a Units view drawn as
- * a Table has a selection; elsewhere `enabled` is false and nothing is picked.
+ * The rows picked in the Table of the active tab. Only a view of Units or of
+ * Spaces drawn as a Table has a selection; elsewhere `enabled` is false and
+ * nothing is picked.
  * `RowSelectionProvider` owns it.
  */
 export interface RowSelectionValue {
@@ -24,6 +25,9 @@ export interface RowSelectionValue {
   range: (visibleIds: readonly string[], id: string) => void;
   selectShown: () => void;
   unselectShown: () => void;
+  /** Pick these rows (a group's), or take them out; the others stay as they are. */
+  pickMany: (ids: readonly string[]) => void;
+  unpickMany: (ids: readonly string[]) => void;
   clear: () => void;
 }
 

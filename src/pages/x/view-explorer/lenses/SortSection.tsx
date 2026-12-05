@@ -20,6 +20,7 @@ import { Section } from './parts';
 /** The view's sort in words ("Updated, newest first"); one menu to change the field or the direction. */
 
 function dirWords(field: FieldDef | undefined, dir: SortDir): string {
+  if (field?.order) return dir === 'DESC' ? 'best first' : 'worst first';
   if (field?.type === 'time') return dir === 'DESC' ? 'newest first' : 'oldest first';
   if (field?.type === 'number') return dir === 'DESC' ? 'high to low' : 'low to high';
   return dir === 'DESC' ? 'Z to A' : 'A to Z';

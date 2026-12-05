@@ -170,13 +170,15 @@ test.describe('view explorer table', () => {
     const paper = (await drawer.boundingBox())!;
     expect(paper.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height - 1);
     await expect(rows(page).filter({ hasText: 'alpha' })).toHaveAttribute('data-selected', 'true');
-    // The drawer is not modal: what is beside it stays in the accessibility tree.
-    await expect(page.getByRole('button', { name: 'Add a column' })).toBeVisible();
+    // The drawer is not modal. The table folds into a rail beside it (names, no column header),
+    // and the panel takes the rest of the width; the rail and its Table button stay in reach.
+    await expect(page.getByTestId('vx-rail-table')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add a column' })).toHaveCount(0);
     await expect(drawer).toBeFocused();
-    // The table stays usable beside the panel, and ↓ / ↑ move the panel to the next row.
+    // The rail stays usable beside the panel, and ↓ / ↑ move the panel to the next row.
     const table = (await page.getByTestId('vx-table').boundingBox())!;
     expect(paper.x).toBeGreaterThanOrEqual(table.x + table.width - 1);
-    expect(paper.width).toBeLessThanOrEqual(481);
+    expect(paper.width).toBeGreaterThan(table.width);
     const order = await rows(page).locator('[data-column="Slug"]').allInnerTexts();
     const next = order[order.indexOf('alpha') + 1] ?? order[order.indexOf('alpha') - 1];
     await page.keyboard.press(order.indexOf('alpha') < order.length - 1 ? 'ArrowDown' : 'ArrowUp');
@@ -217,7 +219,37 @@ test.describe('view explorer table', () => {
     await detail.close();
   });
 
-  test('⌘/Ctrl+Enter on a row opens the Unit page; a ⌘/Ctrl-click on the row outside its name link picks it, and opens the page of a Space', async ({ page, context }) => {
+  test('with a row open, t shows the whole table and folds the panel to a strip; t or the strip brings the rail back', async ({ page }) => {
+    await openExplorer(page, `/x/view-explorer?view=${viewId}`);
+    await nameCell(page, 'alpha').click();
+    const drawer = page.getByTestId('vx-row-panel');
+    const main = page.getByTestId('vx-results-main');
+    await expect(drawer).toBeFocused();
+    await expect(main).toHaveAttribute('data-rail', 'true');
+
+    await page.keyboard.press('t');
+    const strip = page.getByTestId('vx-panel-strip');
+    await expect(strip).toBeFocused();
+    await expect(strip).toContainText('alpha');
+    await expect(main).not.toHaveAttribute('data-rail', 'true');
+    await expect(page.getByRole('button', { name: 'Add a column' })).toBeVisible();
+    await expect(drawer).toBeHidden();
+    await expect(rows(page).filter({ hasText: 'alpha' })).toHaveAttribute('data-selected', 'true');
+
+    await page.keyboard.press('t');
+    await expect(drawer).toBeFocused();
+    await expect(main).toHaveAttribute('data-rail', 'true');
+    await expect(drawer).toContainText('alpha');
+
+    await page.getByTestId('vx-rail-table').click();
+    await expect(strip).toBeVisible();
+    await strip.click();
+    await expect(drawer).toBeVisible();
+    await expect(drawer).toContainText('alpha');
+    await expect(main).toHaveAttribute('data-rail', 'true');
+  });
+
+  test('⌘/Ctrl+Enter on a row opens its page; a ⌘/Ctrl-click on the row outside its name link picks it, a Unit or a Space', async ({ page, context }) => {
     await openExplorer(page, `/x/view-explorer?view=${viewId}`);
     const unit = seed.units.find((u) => u.slug === 'beta')!;
     const row = rows(page).filter({ hasText: 'beta' });
@@ -241,7 +273,7 @@ test.describe('view explorer table', () => {
     await otherCell.click({ modifiers: ['ControlOrMeta'], position: { x: 3, y: 3 } });
     await expect(row).toHaveAttribute('data-picked', 'false');
 
-    // A Spaces table has no picking, so there the same ⌘-click opens the row's page.
+    // A Spaces table picks its rows the same way (to compare them), and ⌘/Ctrl+Enter opens the Space's page.
     await page.getByTestId('vx-entity').click();
     await page.getByRole('menuitem', { name: 'Spaces' }).click();
     const spaceRow = rows(page).first();
@@ -249,8 +281,14 @@ test.describe('view explorer table', () => {
     const spaceHref = await spaceRow.getByRole('link').first().getAttribute('href');
     expect(spaceHref).toBeTruthy();
     const spaceCell = spaceRow.locator('[role="cell"][data-column]').nth(1);
-    opened = context.waitForEvent('page');
     await spaceCell.click({ modifiers: ['ControlOrMeta'], position: { x: 3, y: 3 } });
+    await expect(spaceRow).toHaveAttribute('data-picked', 'true');
+    await expect(page.getByTestId('vx-row-panel')).toBeHidden();
+    await spaceCell.click({ modifiers: ['ControlOrMeta'], position: { x: 3, y: 3 } });
+    await expect(spaceRow).toHaveAttribute('data-picked', 'false');
+    await spaceRow.focus();
+    opened = context.waitForEvent('page');
+    await page.keyboard.press('ControlOrMeta+Enter');
     const spacePage = await opened;
     await expect.poll(() => new URL(spacePage.url()).pathname).toBe(new URL(spaceHref!, 'http://x').pathname);
     await spacePage.close();

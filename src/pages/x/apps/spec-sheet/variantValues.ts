@@ -32,9 +32,18 @@ export interface VariantField {
   path: string;
 }
 
-/** The sheet atom of `field` in a Unit's data, or undefined when that Unit does not hold it. */
+/** A Unit's configuration as the field sheet reads it. */
+export function unitSheet(data: string | undefined, toolchainType: string | undefined) {
+  return buildSpecSheet(data, { scopedWritesSupported: !!toolchainType && toolchainType.toUpperCase().includes('YAML') });
+}
+
+/** The text of `field` in a Unit's data, or undefined when that Unit does not hold it. */
 function valueIn(data: string | undefined, toolchainType: string | undefined, field: VariantField): string | undefined {
-  const sheet = buildSpecSheet(data, { scopedWritesSupported: !!toolchainType && toolchainType.toUpperCase().includes('YAML') });
+  return fieldValueInSheet(unitSheet(data, toolchainType), field);
+}
+
+/** The text of `field` in a sheet built once (a caller that reads several fields of one Unit). */
+export function fieldValueInSheet(sheet: ReturnType<typeof unitSheet>, field: VariantField): string | undefined {
   const resource = sheet.resources.find((r) => r.kind === field.kind && r.name === field.name);
   if (!resource) return undefined;
   for (const part of resource.parts) {

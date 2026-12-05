@@ -16,8 +16,9 @@ import { type RowSelection, applyPanelChange, panelChange, sameIds } from '../mo
  * Table's selection as one list, in table order.
  *
  * The explorer writes its selection to the slice whenever it changes. It
- * writes an empty list while nothing is picked, and in a view with no
- * selection (Spaces, Resources, Board, Matrix). With an empty slice, the
+ * writes an empty list while nothing is picked, in a view with no
+ * selection (Resources, Board, Matrix), and in a Spaces view, whose picks are
+ * Spaces, not Units. With an empty slice, the
  * layout gives the panel no Units, and the panel shows its own list: empty
  * ("0 units") until its user adds a Unit there. The panel changes the slice
  * when its user takes Units out; that comes back here as a change to the
@@ -35,7 +36,7 @@ import { type RowSelection, applyPanelChange, panelChange, sameIds } from '../mo
 const NONE: readonly string[] = [];
 
 interface Props {
-  /** True when the selection applies: a Units view drawn as a Table. */
+  /** True when the selection is of Units: a Units view drawn as a Table. */
   enabled: boolean;
   /** The picked rows of the active tab, in table order. */
   ordered: readonly string[];

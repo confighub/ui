@@ -9,7 +9,7 @@ import { FieldEditor } from './FieldEditor';
 import { getInlineDiffPair } from '../inlineDiff';
 import { InlineDiffSegments } from '../ValuePill';
 import { IncomingField } from './IncomingField';
-import { KeptMark, StagedMark, StateMark } from './StateMark';
+import { KeptMark, PinnedMark, StagedMark, StateMark } from './StateMark';
 import { editorKindOf } from './editors/validate';
 import { originClass, useSheetOverlay } from './sheetOverlay';
 import type { SheetAtom } from './specSheetModel';
@@ -131,7 +131,8 @@ export const FieldValue = memo(function FieldValue({
       </IncomingField>
     );
   }
-  if (!stale && !unreleased && staged === undefined && !kept) return value;
+  const pinned = !!overlay.pinned?.has(atom.key);
+  if (!stale && !unreleased && staged === undefined && !kept && !pinned) return value;
   // The value and its marks share one line; the marks follow the value's last line.
   return (
     <span className='vm'>
@@ -144,6 +145,7 @@ export const FieldValue = memo(function FieldValue({
       {unreleased && (
         <StateMark kind='unreleased' testId={stale ? undefined : `field-state-${word}`} />
       )}
+      {pinned && <PinnedMark testId={`field-pinned-${word}`} />}
     </span>
   );
 });

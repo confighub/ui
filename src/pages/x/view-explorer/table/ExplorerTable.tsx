@@ -3,7 +3,7 @@
 
 import { type CSSProperties, type KeyboardEvent, memo, type MouseEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { ExtendedUnitRead } from '@confighub/rtk-query';
+import type { ExtendedSpaceRead, ExtendedUnitRead } from '@confighub/rtk-query';
 import { horizontalListSortingStrategy, SortableContext } from '@dnd-kit/sortable';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -16,9 +16,18 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 
 import { LETTER_SX } from '@/pages/x/apps/compare/slotLetter';
 
+import { getCellValue, type GroupNavRow } from '../cell-value';
+
 import { type DndHandler, dragItemOf, useDndHandler } from '../dnd/registry';
-import { fieldById, STATUS_LABEL, type EntityRow } from '../model/fields';
-import { buildGroupTree, flattenGroups, type FlatItem, type GroupNode } from '../model/grouping';
+import { fieldById, spaceStatusLabel, STATUS_LABEL, type EntityRow } from '../model/fields';
+import {
+  buildGroupTree,
+  flattenGroups,
+  foldQuiet,
+  type GroupNode,
+  quietKey,
+  type TableItem,
+} from '../model/grouping';
 import { lensPredicate } from '../model/client-eval';
 import { groupLevelsFor } from '../model/sort';
 import type { ColumnSourceDef, EntityKind, StatusKind } from '../model/types';
@@ -27,9 +36,25 @@ import { useResults } from '../state/results-context';
 import { useRowSelection } from '../state/selection-context';
 import { useActiveTab } from '../state/useExplorer';
 import { ExplorerRowLink } from '../results/ExplorerRowLink';
+import { PRIMARY_FIELD } from './format';
 import { AddColumnButton } from './AddColumnButton';
 import { type CellActions, TableCellContent } from './cells/TableCellContent';
 import { isPrimaryField } from './format';
+import { RAIL_MARK_COLUMN, RailMark } from './RailMark';
+import { PinCell, PinHeader, type PinSpread } from './PinColumn';
+import { QuietRow } from './QuietRow';
+import {
+  type Pin,
+  type PinFilter,
+  isActiveFilter,
+  pinColumn,
+  pinFilterKey,
+  pinIdOfColumn,
+  pinOfColumn,
+  railPinWidth,
+  toggleFilterValue,
+} from '../model/pins';
+import type { PinValues } from '../queries/usePinValues';
 import { GroupHeaderRow } from './GroupHeaderRow';
 import { groupPaths, groupValueText, pathLenses } from './groups';
 import { HeaderCell } from './HeaderCell';
@@ -44,22 +69,43 @@ import { type ExplorerColumn, MIN_COLUMN_WIDTH, useExplorerTable } from './useEx
  * here (sort, group, move, hide, resize, add a column) is a reducer action,
  * so it makes a draft and is one undo step.
  *
- * A Units table also has a leading track of checkboxes, for picking rows to
- * compare. Picking is not a change to the view, so it is not a step.
+ * A table of Units or of Spaces also has a leading track of checkboxes, for
+ * picking rows to compare. Picking is not a change to the view, so it is not a step.
  */
 
 export const HEADER_HEIGHT = 34;
 export const ROW_HEIGHT = 38;
 export const GROUP_ROW_HEIGHT = 36;
+/** A row of the rail: one line of text, so the rail shows more of the view beside the panel. */
+export const RAIL_ROW_HEIGHT = 32;
 const ADD_COLUMN_WIDTH = 44;
-/** The checkbox track before the first column of a Units table. */
+/** The checkbox track before the first column of a table of Units or Spaces. */
 const PICK_TRACK_WIDTH = 36;
+/** A checkbox of the table: an unticked box in the quiet grey of the design, never invisible. */
+const PICK_SX = { p: 0.5, color: 'grey.400', '&:hover': { color: 'grey.500' } } as const;
 const DEFAULT_WIDTH = 160;
 
 /** The height of an item of the virtual list; also what places the pinned group headers. */
-const itemSize = (item: FlatItem<EntityRow>) => (item.type === 'group' ? GROUP_ROW_HEIGHT : ROW_HEIGHT);
+const itemSize = (item: TableItem<EntityRow>) => (item.type === 'group' ? GROUP_ROW_HEIGHT : ROW_HEIGHT);
+const railItemSize = (item: TableItem<EntityRow>) => (item.type === 'group' ? GROUP_ROW_HEIGHT : RAIL_ROW_HEIGHT);
+/** A Variant that needs no attention: its Units' counts say it is up to date. */
+const isQuietRow = (row: EntityRow) => spaceStatusLabel(row as ExtendedSpaceRead) === 'Up to date';
+/** The rail's column header, shown only when pinned fields need their names. */
+const RAIL_HEAD_HEIGHT = 32;
+/** A pinned field's column in the whole table, before the viewer sizes it. */
+const PIN_COLUMN_WIDTH = 160;
 
 const NOUN: Record<EntityKind, string> = { Unit: 'units', Space: 'spaces', Resource: 'resources' };
+
+/** A Variant's own name (its Variant label), when it has one and belongs to a Component. */
+const variantLabel = (row: EntityRow): string | undefined => {
+  const space = (row as ExtendedSpaceRead).Space;
+  return space?.ComponentID ? space.Labels?.Variant || undefined : undefined;
+};
+
+/** What a row's checkbox names: the Unit's or the Space's slug. */
+const pickName = (entity: EntityKind, row: EntityRow, rowId: string) =>
+  (entity === 'Space' ? (row as ExtendedSpaceRead).Space?.Slug : (row as ExtendedUnitRead).Unit?.Slug) ?? rowId;
 
 /** Shorter headers for revision columns, which read as "r18". */
 const HEADER_LABEL: Record<string, string> = {
@@ -134,12 +180,21 @@ interface RowProps {
   onOpen: (row: EntityRow, event: MouseEvent | KeyboardEvent) => void;
   /** A plain click on the row's name link: the details panel. */
   onOpenRow: (row: EntityRow) => void;
-  /** The row has a checkbox (a Units table). */
+  /** The row has a checkbox (a table of Units or Spaces). */
   pickable: boolean;
   picked: boolean;
   /** The slot letter of a picked row among the first five in table order; empty otherwise. */
   letter: string;
   onPick: (row: EntityRow, event: MouseEvent) => void;
+  /** Drawn in the rail: no trailing cell under the "add a column" button, which the rail lacks. */
+  rail: boolean;
+  /** The view's pinned fields, by id, and their values (a Spaces view). */
+  pins: ReadonlyMap<string, Pin>;
+  pinValues: PinValues;
+  /** A click on a pinned value: that Variant, at that field. */
+  onShowPin?: (pin: Pin, row: EntityRow) => void;
+  /** In the rail under a Component's group: a Variant goes by its Variant name, the slug on hover. */
+  variantNames?: boolean;
 }
 
 const TableRow = memo(function TableRow({
@@ -158,6 +213,11 @@ const TableRow = memo(function TableRow({
   picked,
   letter,
   onPick,
+  rail,
+  pins,
+  pinValues,
+  onShowPin,
+  variantNames = false,
 }: RowProps) {
   return (
     <Box
@@ -170,7 +230,7 @@ const TableRow = memo(function TableRow({
       data-testid='vx-row'
       data-row-id={rowId}
       // A click on the name link does not reach the row (NavLink stops it), so the link
-      // handles every click on itself (in a Units table, a ⇧-click there picks a range, and a
+      // handles every click on itself (in a table of Units or Spaces, a ⇧-click there picks a range, and a
       // ⌘/Ctrl-click opens the page in a new tab), and the row handles clicks on the rest of it.
       onClick={(e) => onOpen(row, e)}
       onMouseDown={(e) => {
@@ -192,30 +252,80 @@ const TableRow = memo(function TableRow({
         bgcolor: (t) => (selected ? t.palette.primary.light : picked ? alpha(t.palette.primary.main, 0.035) : t.palette.background.paper),
         '&:hover': { bgcolor: selected || picked ? 'primary.light' : 'grey.100' },
         '&:focus-visible': { outline: 2, outlineColor: 'primary.main', outlineOffset: -2 },
-        // The checkbox stays out of the way until the row is pointed at, focused or picked;
-        // it is only hidden from sight, so it keeps its name for assistive technology.
-        '& .vx-pick': { opacity: picked ? 1 : 0 },
-        '&:hover .vx-pick, &:focus-within .vx-pick': { opacity: 1 },
+        // In the rail the row's status mark holds the checkbox's place until the row is pointed at,
+        // focused or picked. The checkbox is only hidden from sight, so it keeps its name for
+        // assistive technology. In the table the checkbox always shows.
+        ...(rail && {
+          '& .vx-pick': { opacity: picked ? 1 : 0 },
+          '& .vx-lead-mark': { opacity: picked ? 0 : 1 },
+          '&:hover .vx-pick, &:focus-within .vx-pick': { opacity: 1 },
+          '&:hover .vx-lead-mark, &:focus-within .vx-lead-mark': { opacity: 0 },
+        }),
       }}
     >
       {pickable && (
-        <Box role='cell' sx={{ display: 'grid', placeItems: 'center' }}>
+        <Box role='cell' sx={{ display: 'grid', placeItems: 'center', '& > *': { gridArea: '1 / 1' } }}>
+          {rail && (
+            <Box className='vx-lead-mark' sx={{ display: 'grid', placeItems: 'center', pointerEvents: 'none' }}>
+              <RailMark entity={entity} row={row} />
+            </Box>
+          )}
           <Checkbox
             size='small'
             className='vx-pick'
             checked={picked}
             tabIndex={-1}
-            inputProps={{ 'aria-label': `Select ${(row as ExtendedUnitRead).Unit?.Slug ?? rowId}` }}
+            inputProps={{ 'aria-label': `Select ${pickName(entity, row, rowId)}` }}
             data-testid='vx-row-pick'
             onClick={(e) => {
               e.stopPropagation();
               onPick(row, e);
             }}
-            sx={{ p: 0.5 }}
+            sx={PICK_SX}
           />
         </Box>
       )}
       {columns.map((name) => {
+        if (name === RAIL_MARK_COLUMN)
+          return (
+            <Box key={name} role='cell' data-column={name} sx={{ display: 'grid', placeItems: 'center' }}>
+              <RailMark entity={entity} row={row} />
+            </Box>
+          );
+        const pinId = pinIdOfColumn(name);
+        if (pinId) {
+          const pin = pins.get(pinId);
+          return (
+            <Box key={name} role='cell' data-column={name} sx={{ display: 'flex', alignItems: 'center', minWidth: 0, px: 1, overflow: 'hidden' }}>
+              {pin && (
+                <PinCell
+                  pin={pin}
+                  row={row}
+                  value={pinValues.byPin.get(pin.id)?.get(rowId)}
+                  loading={pinValues.loading || pinValues.pending.has(rowId)}
+                  failed={pinValues.error}
+                  onShow={onShowPin}
+                />
+              )}
+            </Box>
+          );
+        }
+        // A Unit's slug repeats across Spaces (base, prod): the rail names it as space/unit, the Space
+        // muted in a cell of its own so the name cell holds the name alone.
+        if (rail && entity === 'Unit' && name === 'Space')
+          return (
+            <Box
+              key={name}
+              role='cell'
+              data-column={name}
+              sx={{ display: 'flex', alignItems: 'center', minWidth: 0, pl: 1, overflow: 'hidden', whiteSpace: 'nowrap', typography: 'body1', color: 'text.secondary' }}
+            >
+              <Box component='span' sx={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {getCellValue(row as GroupNavRow, 'Space')}
+              </Box>
+              /
+            </Box>
+          );
         const primary = isPrimaryField(entity, name);
         return (
           <Box
@@ -226,7 +336,8 @@ const TableRow = memo(function TableRow({
               display: 'flex',
               alignItems: 'center',
               minWidth: 0,
-              px: 1.5,
+              px: rail ? 1 : 1.5,
+              ...(rail && entity === 'Unit' ? { pl: 0 } : {}),
               overflow: 'hidden',
               whiteSpace: 'nowrap',
               typography: 'body1',
@@ -246,15 +357,26 @@ const TableRow = memo(function TableRow({
                 onRangePick={pickable ? (e) => onPick(row, e) : undefined}
                 style={{ display: 'flex', alignItems: 'center', flex: 1, alignSelf: 'stretch', minWidth: 0 }}
               >
-                <TableCellContent
-                  entity={entity}
-                  name={name}
-                  row={row}
-                  rowId={rowId}
-                  primary
-                  serverMissing={missingServer && serverColumns.has(name)}
-                  actions={actions}
-                />
+                {variantNames && variantLabel(row) ? (
+                  <Box
+                    component='span'
+                    title={(row as ExtendedSpaceRead).Space?.Slug}
+                    data-testid='vx-rail-variant'
+                    sx={{ overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 600 }}
+                  >
+                    {variantLabel(row)}
+                  </Box>
+                ) : (
+                  <TableCellContent
+                    entity={entity}
+                    name={name}
+                    row={row}
+                    rowId={rowId}
+                    primary
+                    serverMissing={missingServer && serverColumns.has(name)}
+                    actions={actions}
+                  />
+                )}
               </ExplorerRowLink>
             ) : (
               <TableCellContent
@@ -270,7 +392,7 @@ const TableRow = memo(function TableRow({
           </Box>
         );
       })}
-      <Box role='cell' />
+      {!rail && <Box role='cell' />}
     </Box>
   );
 });
@@ -280,7 +402,7 @@ const samePins = (a: readonly PinnedGroup<EntityRow>[], b: readonly PinnedGroup<
 
 interface PinnedProps {
   scrollRef: RefObject<HTMLDivElement | null>;
-  items: readonly FlatItem<EntityRow>[];
+  items: readonly TableItem<EntityRow>[];
   spans: GroupSpans;
   /** The drawn height of the column header, which the pinned headers sit under. */
   top: number;
@@ -291,6 +413,14 @@ interface PinnedProps {
   onValue: (anchor: HTMLElement, field: string, value: string | null, additive: boolean) => void;
   /** The leading track's width, which the headers are moved right by. */
   lead: number;
+  /** In the rail: the short form of the header. */
+  compact: boolean;
+  /** How many of a group's rows are picked, when rows can be picked; and its checkbox. */
+  pickStateOf?: (node: GroupNode<EntityRow>) => 'all' | 'some' | 'none';
+  pickCountOf?: (node: GroupNode<EntityRow>) => number;
+  onPickGroup?: (node: GroupNode<EntityRow>) => void;
+  /** A group level's name where it is not a field's (a pinned field). */
+  fieldNameOf?: (field: string) => string | undefined;
 }
 
 /**
@@ -301,7 +431,7 @@ interface PinnedProps {
  * itself and re-renders only when a pin changes, so scrolling inside a group
  * does not re-render the table.
  */
-function PinnedGroupHeaders({ scrollRef, items, spans, top, entity, collapsed, onToggle, onPeek, onValue, lead }: PinnedProps) {
+function PinnedGroupHeaders({ scrollRef, items, spans, top, entity, collapsed, onToggle, onPeek, onValue, lead, compact, pickStateOf, pickCountOf, onPickGroup, fieldNameOf }: PinnedProps) {
   const [scrollTop, setScrollTop] = useState(0);
   // The list is the scroll element's, not this part's, so its scroll is
   // followed with a listener; it changes with the items it is placed over.
@@ -349,6 +479,7 @@ function PinnedGroupHeaders({ scrollRef, items, spans, top, entity, collapsed, o
         >
           <GroupHeaderRow
             pinned
+            compact={compact}
             lead={lead}
             entity={entity}
             node={pin.node}
@@ -357,6 +488,10 @@ function PinnedGroupHeaders({ scrollRef, items, spans, top, entity, collapsed, o
             onToggle={onPinnedToggle}
             onPeek={onPeek}
             onValue={onValue}
+            pickState={pickStateOf?.(pin.node)}
+            pickCount={pickCountOf?.(pin.node)}
+            onPickGroup={onPickGroup}
+            fieldName={fieldNameOf?.(pin.node.field)}
           />
         </Box>
       ))}
@@ -385,14 +520,28 @@ interface Props {
    * behind compare mode, and a slot registered here would keep stale values.
    */
   reveal?: RevealRequest | null;
+  /**
+   * Drawn as the rail beside an open row's panel: the name and a status mark, one line per row,
+   * the groups in their short form, and no column header. The same table, so its folds, its
+   * selection and its place in the list stay when it becomes the whole table again.
+   */
+  rail?: boolean;
+  /** In the rail, the pinned fields that fit beside the name, by id; the others are in the whole table. */
+  railPins?: readonly string[];
+  /** Open a Variant at a pinned field: the row given, else the open row or the first of the pin's Component. */
+  onShowPin?: (pin: Pin, row?: EntityRow) => void;
 }
 
-export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null }: Props) {
-  const { def, universe, derived } = useResults();
+const NO_RAIL_PINS: readonly string[] = [];
+
+export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null, rail = false, railPins = NO_RAIL_PINS, onShowPin }: Props) {
+  const { def, universe, derived, pinValues, pinLevels } = useResults();
   const { dispatch, slots } = useExplorerContext();
   const tab = useActiveTab();
   const entity = def.entity;
   const { rows, rowId } = derived;
+  // The group names the Component, so the rail names each Variant by its own name.
+  const variantNames = rail && entity === 'Space' && def.groupBy.includes('Component');
   const selection = useRowSelection();
   const pickable = selection.enabled;
   const lead = pickable ? PICK_TRACK_WIDTH : 0;
@@ -410,17 +559,74 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
     const empty = !!component && universe.rows.every((r) => component.value(r) === null);
     return empty ? def.columns.filter((c) => c.name !== 'Component' || c.width !== undefined) : def.columns;
   }, [entity, def.columns, universe.rows]);
+  // Pinned fields (a Spaces view) are columns after the name; they are the view's, not its saved columns.
+  const fieldPins = useMemo(() => (entity === 'Space' ? (def.fieldPins ?? []) : []), [entity, def.fieldPins]);
+  const pinById = useMemo(() => new Map(fieldPins.map((p) => [p.id, p])), [fieldPins]);
+  const withPins = useMemo(() => {
+    if (!fieldPins.length) return shownColumns;
+    const at = shownColumns.findIndex((c) => isPrimaryField(entity, c.name)) + 1;
+    const pinned = fieldPins.map((p) => ({ name: pinColumn(p), width: PIN_COLUMN_WIDTH }));
+    return [...shownColumns.slice(0, at), ...pinned, ...shownColumns.slice(at)];
+  }, [shownColumns, fieldPins, entity]);
+  const onUnpin = useCallback((pin: Pin) => dispatch({ type: 'removeFieldPin', pinId: pin.id }), [dispatch]);
+  const onPinFilter = useCallback(
+    (pin: Pin, filter: PinFilter | undefined) => dispatch({ type: 'setPinFilter', pinId: pin.id, filter }),
+    [dispatch],
+  );
+  // How a pinned field's values spread over the shown Variants of its Component, for its menu (read only
+  // while the menu is open). A pin that filters counts over the rows every other filter lets through, so
+  // its menu still lists each value.
+  const spreadOf = useCallback(
+    (pin: Pin): PinSpread => {
+      const byValue = new Map<string, number>();
+      let variants = 0;
+      let setHere = 0;
+      const values = pinValues.byPin.get(pin.id);
+      const own = pinFilterKey(pin.id);
+      const others = derived.matches.filter((m) => m.enabled && m.set !== null && m.lensId !== own);
+      const base = isActiveFilter(pin.filter)
+        ? universe.rows.filter((r) => others.every((m) => m.set!.has(rowId(r))))
+        : rows;
+      for (const r of base) {
+        if ((r as ExtendedSpaceRead).Space?.ComponentID !== pin.componentId) continue;
+        variants += 1;
+        const v = values?.get(rowId(r));
+        if (!v || v.value === undefined) continue;
+        if (v.state === 'override') setHere += 1;
+        byValue.set(v.value, (byValue.get(v.value) ?? 0) + 1);
+      }
+      const sorted = [...byValue].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
+      return { values: sorted, variants, setHere };
+    },
+    [pinValues, rows, rowId, derived.matches, universe.rows],
+  );
+  const railPinList = useMemo(() => (rail ? railPins.map((id) => pinById.get(id)).filter((p): p is Pin => !!p) : []), [rail, railPins, pinById]);
   const inputs = useMemo(
     () =>
-      shownColumns.map((c) => ({
+      withPins.map((c) => ({
         name: c.name,
         width: c.width ?? contentWidth(entity, c.name) ?? measured[c.name] ?? defaultWidth(c.name),
       })),
-    [shownColumns, entity, measured, defaultWidth],
+    [withPins, entity, measured, defaultWidth],
   );
   const onResizeEnd = useCallback((name: string, width: number) => dispatch({ type: 'resizeColumn', name, width }), [dispatch]);
   const table = useExplorerTable(inputs, onResizeEnd);
-  const columnNames = useMemo(() => shownColumns.map((c) => c.name), [shownColumns]);
+  const tableColumnNames = useMemo(() => withPins.map((c) => c.name), [withPins]);
+  // The rail's columns: the name, and for a Resource its type (a name alone repeats across kinds). The status mark is
+  // in the checkbox track where the rows have one (Units, Spaces), else last.
+  const columnNames = useMemo(
+    () =>
+      rail
+        ? entity === 'Unit'
+          ? ['Space', PRIMARY_FIELD[entity]]
+          : entity === 'Resource'
+            ? [PRIMARY_FIELD[entity], 'ResourceType', RAIL_MARK_COLUMN]
+            : [PRIMARY_FIELD[entity], ...railPinList.map(pinColumn)]
+        : tableColumnNames,
+    [rail, entity, tableColumnNames, railPinList],
+  );
+  const sizeOf = rail ? railItemSize : itemSize;
+  const rowHeight = rail ? RAIL_ROW_HEIGHT : ROW_HEIGHT;
   const labelKeys = useMemo(() => labelKeysOf(entity, universe.rows), [entity, universe.rows]);
   const serverColumns = useMemo(() => new Set(universe.serverColumns), [universe.serverColumns]);
 
@@ -456,12 +662,27 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
     [tab.id],
   );
 
+  // Open quiet folds, per tab and for this visit, as folded groups are.
+  const [openQuietByTab, setOpenQuietByTab] = useState<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
+  const openQuiet = useMemo(() => openQuietByTab.get(tab.id) ?? new Set<string>(), [openQuietByTab, tab.id]);
+  const toggleQuiet = useCallback(
+    (key: string) =>
+      setOpenQuietByTab((prev) => {
+        const set = new Set(prev.get(tab.id) ?? []);
+        if (set.has(key)) set.delete(key);
+        else set.add(key);
+        return new Map(prev).set(tab.id, set);
+      }),
+    [tab.id],
+  );
+  const foldOn = entity === 'Space' && def.layout === 'table' && !!def.foldQuiet;
+
   const groupKey = def.groupBy.join('|');
   const tree = useMemo(() => {
-    return buildGroupTree(rows, groupLevelsFor(entity, def.groupBy));
+    return buildGroupTree(rows, groupLevelsFor(entity, def.groupBy, pinLevels));
     // groupKey stands for def.groupBy.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, entity, groupKey]);
+  }, [rows, entity, groupKey, pinLevels]);
   const paths = useMemo(() => groupPaths(tree), [tree]);
   // A reveal unfolds the row's groups as it arrives, in the same render, so the row is in `items` below.
   const [revealSeen, setRevealSeen] = useState(reveal?.seq);
@@ -475,9 +696,19 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
         folded.forEach((k) => set.delete(k));
         return new Map(prev).set(tab.id, set);
       });
+    // A Variant folded with the up-to-date ones of its group: the fold opens too.
+    if (row && foldOn && isQuietRow(row)) {
+      const fold = quietKey(groupKeysOf(tree, row).at(-1) ?? '');
+      if (!openQuiet.has(fold))
+        setOpenQuietByTab((prev) => new Map(prev).set(tab.id, new Set([...(prev.get(tab.id) ?? []), fold])));
+    }
   }
-  const items = useMemo<FlatItem<EntityRow>[]>(() => flattenGroups(rows, tree, collapsed), [rows, tree, collapsed]);
-  const spans = useMemo(() => groupSpans(items, itemSize), [items]);
+  const flat = useMemo(() => flattenGroups(rows, tree, collapsed), [rows, tree, collapsed]);
+  const items = useMemo<TableItem<EntityRow>[]>(
+    () => (foldOn ? foldQuiet(flat, isQuietRow, openQuiet) : flat),
+    [flat, foldOn, openQuiet],
+  );
+  const spans = useMemo(() => groupSpans(items, sizeOf), [items, sizeOf]);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLDivElement | null>(null);
@@ -508,13 +739,18 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: (i) => (items[i] ? itemSize(items[i]) : ROW_HEIGHT),
+    estimateSize: (i) => (items[i] ? sizeOf(items[i]) : rowHeight),
     getItemKey: (i) => {
       const it = items[i];
-      return it.type === 'group' ? `g:${it.node.key}` : `r:${rowId(it.row)}`;
+      return it.type === 'group' ? `g:${it.node.key}` : it.type === 'quiet' ? `q:${it.key}` : `r:${rowId(it.row)}`;
     },
     overscan: 12,
   });
+  // The rows change height between the rail and the table; the list is measured again for the new sizes.
+  useEffect(() => virtualizer.measure(), [virtualizer, sizeOf]);
+  // The rail has no column header (unless pinned fields need theirs), so its groups pin to the top.
+  const railHead = rail && railPinList.length > 0;
+  const headTop = rail ? (railHead ? RAIL_HEAD_HEIGHT : 0) : headerHeight;
 
   // Scroll the revealed row into view, below the pinned headers of its groups, once it is in the list.
   const scrolledSeq = useRef<number | null>(null);
@@ -528,8 +764,8 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
     const top = spans.starts[index];
     const pinned = item.depth * GROUP_ROW_HEIGHT;
     if (top - pinned < el.scrollTop) el.scrollTop = top - pinned;
-    else if (headerHeight + top + ROW_HEIGHT > el.scrollTop + el.clientHeight) el.scrollTop = headerHeight + top + ROW_HEIGHT - el.clientHeight;
-  }, [reveal, items, spans, rowId, headerHeight]);
+    else if (headTop + top + rowHeight > el.scrollTop + el.clientHeight) el.scrollTop = headTop + top + rowHeight - el.clientHeight;
+  }, [reveal, items, spans, rowId, headTop, rowHeight]);
 
   const openPeekForGroup = useCallback(
     (anchorEl: HTMLElement, node: GroupNode<EntityRow>) => {
@@ -577,7 +813,7 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
     [rowId, togglePick, rangePick],
   );
 
-  // In a Units table a click with ⇧ or ⌘ on the row outside its name link picks rows, so
+  // In a table of Units or Spaces a click with ⇧ or ⌘ on the row outside its name link picks rows, so
   // ⌘↵ opens the row's page there. Elsewhere ⌘/Ctrl+Enter, and a ⌘/Ctrl-click on the row
   // outside its name link, have no link to take them, so they open the row's page themselves.
   const onOpen = useCallback(
@@ -593,10 +829,28 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
     (field: string, anchorEl: HTMLElement | null) => slots.current.startLens({ field, anchorEl: anchorEl ?? undefined }),
     [slots],
   );
+  // A pinned field's group: its value filters by it, as the pin's menu does; a field's opens the cell popover.
   const onGroupValue = useCallback(
-    (anchorEl: HTMLElement, field: string, value: string | null, additive: boolean) =>
-      slots.current.openCellPopover({ entity, field, value, rowId: '', anchorEl, additive }),
-    [slots, entity],
+    (anchorEl: HTMLElement, field: string, value: string | null, additive: boolean) => {
+      const pin = pinOfColumn(fieldPins, field);
+      if (pin) {
+        if (value !== null) dispatch({ type: 'setPinFilter', pinId: pin.id, filter: toggleFilterValue(pin.filter, value) });
+        return;
+      }
+      slots.current.openCellPopover({ entity, field, value, rowId: '', anchorEl, additive });
+    },
+    [slots, entity, fieldPins, dispatch],
+  );
+  const fieldNameOf = useCallback((field: string) => pinOfColumn(fieldPins, field)?.label, [fieldPins]);
+  const onPinGroup = useCallback(
+    (pin: Pin) => {
+      const key = pinColumn(pin);
+      dispatch({
+        type: 'setGroupBy',
+        groupBy: def.groupBy.includes(key) ? def.groupBy.filter((g) => g !== key) : [...def.groupBy, key],
+      });
+    },
+    [dispatch, def.groupBy],
   );
 
   // A header dropped on another header moves the column there. A drop on the
@@ -625,8 +879,66 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
     })),
     lead,
   );
-  const gridStyle = { '--vx-grid': template } as CSSProperties;
+  // The rail: the name takes the room left by the checkbox track (which holds the status mark) and the pins.
+  const railPinTracks = railPinList.map((p) => ` ${railPinWidth(p)}px`).join('');
+  const railTracks =
+    entity === 'Resource'
+      ? 'minmax(0, 1fr) minmax(0, 1fr) 28px'
+      : entity === 'Unit'
+        ? 'fit-content(55%) minmax(0, 1fr)'
+        : `minmax(0, 1fr)${railPinTracks}`;
+  const gridStyle = { '--vx-grid': rail ? `${lead ? `${lead}px ` : ''}${railTracks}` : template } as CSSProperties;
   const allPicked = rows.length > 0 && selection.count === rows.length;
+  // The rows a group's checkbox picks: those drawn. With Fold up to date on, the Variants behind a closed
+  // fold are not drawn, so they are left out; a group that shows only its fold picks them all.
+  const pickRowsOf = useCallback(
+    (node: GroupNode<EntityRow>): readonly EntityRow[] => {
+      if (!foldOn) return node.rows;
+      const out: EntityRow[] = [];
+      const walk = (n: GroupNode<EntityRow>) => {
+        if (n.children.length) return n.children.forEach(walk);
+        const quiet = n.rows.filter(isQuietRow).length;
+        out.push(...(quiet < 2 || openQuiet.has(quietKey(n.key)) ? n.rows : n.rows.filter((r) => !isQuietRow(r))));
+      };
+      walk(node);
+      return out.length ? out : node.rows;
+    },
+    [foldOn, openQuiet],
+  );
+  // A group's checkbox: all of its rows picked, some, or none; a click picks them all, or takes them all out.
+  const pickStateOf = useCallback(
+    (node: GroupNode<EntityRow>): 'all' | 'some' | 'none' => {
+      const own = pickRowsOf(node);
+      let n = 0;
+      for (const r of own) if (selection.picked.has(rowId(r))) n += 1;
+      return n === 0 ? 'none' : n === own.length ? 'all' : 'some';
+    },
+    [selection.picked, rowId, pickRowsOf],
+  );
+  const { pickMany, unpickMany } = selection;
+  const onPickGroup = useCallback(
+    (node: GroupNode<EntityRow>) => {
+      const ids = pickRowsOf(node).map(rowId);
+      if (pickStateOf(node) === 'all') unpickMany(ids);
+      else pickMany(ids);
+    },
+    [rowId, pickRowsOf, pickStateOf, pickMany, unpickMany],
+  );
+  const pickCountOf = useCallback((node: GroupNode<EntityRow>) => pickRowsOf(node).length, [pickRowsOf]);
+  const pickAll = (
+    <Box role='columnheader' sx={{ display: 'grid', placeItems: 'center' }}>
+      <Checkbox
+        size='small'
+        checked={allPicked}
+        indeterminate={selection.count > 0 && !allPicked}
+        disabled={rows.length === 0}
+        onChange={allPicked ? selection.unselectShown : selection.selectShown}
+        inputProps={{ 'aria-label': `Select all ${rows.length} ${entity === 'Space' ? (rows.length === 1 ? 'Space' : 'Spaces') : rows.length === 1 ? 'Unit' : 'Units'}` }}
+        data-testid='vx-pick-all'
+        sx={PICK_SX}
+      />
+    </Box>
+  );
   const virtualItems = virtualizer.getVirtualItems();
 
   let body;
@@ -634,7 +946,7 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
     body = (
       <Box data-testid='vx-loading-rows'>
         {Array.from({ length: 10 }, (_, i) => (
-          <Box key={i} sx={{ height: ROW_HEIGHT, px: 1.5, display: 'flex', alignItems: 'center', borderBottom: 1, borderColor: 'grey.200' }}>
+          <Box key={i} sx={{ height: rowHeight, px: 1.5, display: 'flex', alignItems: 'center', borderBottom: 1, borderColor: 'grey.200' }}>
             <Skeleton variant='text' width={`${40 + ((i * 17) % 45)}%`} />
           </Box>
         ))}
@@ -668,6 +980,7 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
             >
               {item.type === 'group' ? (
                 <GroupHeaderRow
+                  compact={rail}
                   lead={lead}
                   entity={entity}
                   node={item.node}
@@ -676,6 +989,19 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
                   onToggle={toggleGroup}
                   onPeek={openPeekForGroup}
                   onValue={onGroupValue}
+                  pickState={pickable ? pickStateOf(item.node) : undefined}
+                  pickCount={pickable ? pickCountOf(item.node) : undefined}
+                  onPickGroup={pickable ? onPickGroup : undefined}
+                  fieldName={fieldNameOf(item.node.field)}
+                />
+              ) : item.type === 'quiet' ? (
+                <QuietRow
+                  foldKey={item.key}
+                  count={item.rows.length}
+                  open={item.open}
+                  lead={lead}
+                  rowIndex={v.index + 2}
+                  onToggle={toggleQuiet}
                 />
               ) : (
                 <TableRow
@@ -694,6 +1020,11 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
                   picked={selection.picked.has(rowId(item.row))}
                   letter={selection.letters.get(rowId(item.row)) ?? ''}
                   onPick={onPick}
+                  rail={rail}
+                  pins={pinById}
+                  pinValues={pinValues}
+                  onShowPin={onShowPin}
+                  variantNames={variantNames}
                 />
               )}
             </Box>
@@ -707,13 +1038,14 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
     <Box
       ref={scrollRef}
       role='table'
-      aria-label='Results'
+      aria-label={rail ? 'Results, beside the open row' : 'Results'}
       aria-rowcount={items.length + 1}
       data-testid='vx-table'
       style={gridStyle}
       sx={{ flex: 1, minHeight: 0, overflow: 'auto', position: 'relative', overscrollBehavior: 'contain' }}
     >
-      <Box sx={{ minWidth, width: '100%' }}>
+      <Box sx={{ minWidth: rail ? 0 : minWidth, width: '100%' }}>
+        {!rail && (
         <Box
           ref={headerRef}
           role='row'
@@ -731,22 +1063,24 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
             userSelect: table.isResizing ? 'none' : undefined,
           }}
         >
-          {pickable && (
-            <Box role='columnheader' sx={{ display: 'grid', placeItems: 'center' }}>
-              <Checkbox
-                size='small'
-                checked={allPicked}
-                indeterminate={selection.count > 0 && !allPicked}
-                disabled={rows.length === 0}
-                onChange={allPicked ? selection.unselectShown : selection.selectShown}
-                inputProps={{ 'aria-label': `Select all ${rows.length} ${rows.length === 1 ? 'Unit' : 'Units'}` }}
-                data-testid='vx-pick-all'
-                sx={{ p: 0.5 }}
-              />
-            </Box>
-          )}
+          {pickable && pickAll}
           <SortableContext items={columnNames} strategy={horizontalListSortingStrategy}>
             {table.columns.map((c) => {
+              const pinId = pinIdOfColumn(c.name);
+              const pin = pinId ? pinById.get(pinId) : undefined;
+              if (pin)
+                return (
+                  <PinHeader
+                    key={c.name}
+                    pin={pin}
+                    spreadOf={spreadOf}
+                    onShow={onShowPin}
+                    onFilter={onPinFilter}
+                    grouped={def.groupBy.includes(pinColumn(pin))}
+                    onGroup={onPinGroup}
+                    onUnpin={onUnpin}
+                  />
+                );
               const field = fieldById(entity, c.name);
               return (
                 <HeaderCell
@@ -782,18 +1116,59 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
             />
           </Box>
         </Box>
+        )}
+        {railHead && (
+          <Box
+            role='row'
+            data-testid='vx-rail-pin-head'
+            sx={{
+              position: 'sticky',
+              top: 0,
+              zIndex: 3,
+              display: 'grid',
+              gridTemplateColumns: 'var(--vx-grid)',
+              height: RAIL_HEAD_HEIGHT,
+              bgcolor: 'background.default',
+              borderBottom: 1,
+              borderColor: 'divider',
+            }}
+          >
+            {pickable && pickAll}
+            <Box role='columnheader' sx={{ display: 'flex', alignItems: 'center', px: 1, fontSize: 12, fontWeight: 600, color: 'text.secondary' }}>
+              {headerLabel(entity, PRIMARY_FIELD[entity])}
+            </Box>
+            {railPinList.map((pin) => (
+              <PinHeader
+                key={pin.id}
+                pin={pin}
+                compact
+                spreadOf={spreadOf}
+                onShow={onShowPin}
+                onFilter={onPinFilter}
+                grouped={def.groupBy.includes(pinColumn(pin))}
+                onGroup={onPinGroup}
+                onUnpin={onUnpin}
+              />
+            ))}
+          </Box>
+        )}
         {!universe.isLoading && !universe.isError && (
           <PinnedGroupHeaders
             scrollRef={scrollRef}
             items={items}
             spans={spans}
-            top={headerHeight}
+            top={headTop}
             entity={entity}
             collapsed={collapsed}
             onToggle={toggleGroup}
             onPeek={openPeekForGroup}
             onValue={onGroupValue}
             lead={lead}
+            compact={rail}
+            pickStateOf={pickable ? pickStateOf : undefined}
+            pickCountOf={pickable ? pickCountOf : undefined}
+            onPickGroup={pickable ? onPickGroup : undefined}
+            fieldNameOf={fieldNameOf}
           />
         )}
         {body}

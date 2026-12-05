@@ -3,20 +3,28 @@
 
 import { forwardRef, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 
-import type { ExtendedUnitRead } from '@confighub/rtk-query';
+import { componentTheme } from '@/pages/x/apps/componentTheme';
+import type { ExtendedSpaceRead, ExtendedUnitRead } from '@confighub/rtk-query';
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
+import { alpha } from '@mui/material/styles';
 
 import { resourceDisplayName } from '@/utility/resource-type-functions';
 
 import type { ResourceViewRow } from '../../adapters/resource-row';
 import { getCellValue, type GroupNavRow } from '../../cell-value';
-import { fieldById, isUpgradable, type EntityRow, type FieldDef } from '../../model/fields';
+import {
+  fieldById,
+  isUpgradable,
+  spaceStatusLabel,
+  type EntityRow,
+  type FieldDef,
+} from '../../model/fields';
 import type { EntityKind, StatusKind } from '../../model/types';
-import { absoluteTime, shortRelative, shortToolchain, toolchainColor } from '../format';
+import { absoluteTime, SPACE_STATUS_COLOR, shortRelative, shortToolchain, toolchainColor } from '../format';
 
 /**
  * What one table cell shows. A value a filter can be made from is a button:
@@ -179,6 +187,65 @@ function StatusCell({ entity, row, actions }: { entity: EntityKind; row: EntityR
   );
 }
 
+
+/**
+ * A Space's status: its worst condition as one chip, and how many other conditions it has; the Unit
+ * counts on hover. Up to date is plain text, so the rows that need attention stand out.
+ */
+function SpaceStatusCell({ row }: { row: EntityRow }) {
+  const es = row as ExtendedSpaceRead;
+  const word = spaceStatusLabel(es);
+  if (!word) return <Dash />;
+  if (word === 'Up to date')
+    return (
+      <Box component='span' data-vx-space-status={word} sx={{ color: 'text.secondary', fontSize: 12.5, whiteSpace: 'nowrap' }}>
+        Up to date
+      </Box>
+    );
+  const parts = [
+    (es.GatedUnitCount ?? 0) > 0 && `${es.GatedUnitCount} gated`,
+    (es.UnreleasedUnitCount ?? 0) > 0 && `${es.UnreleasedUnitCount} with unreleased changes`,
+    (es.UpgradableUnitCount ?? 0) > 0 && `${es.UpgradableUnitCount} stale`,
+  ].filter((p): p is string => !!p);
+  const total = es.TotalUnitCount;
+  const color = SPACE_STATUS_COLOR[word];
+  return (
+    <Box
+      component='span'
+      data-vx-space-status={word}
+      title={`Units: ${parts.join(', ')}${total !== undefined ? `, of ${total}` : ''}`}
+      sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}
+    >
+      <Box
+        component='span'
+        sx={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          height: 20,
+          px: 1,
+          borderRadius: 999,
+          border: 1,
+          borderColor: alpha(color, 0.45),
+          color,
+          fontSize: 11.5,
+          fontWeight: 600,
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          minWidth: 0,
+        }}
+      >
+        {word}
+      </Box>
+      {parts.length > 1 && (
+        <Box component='span' data-testid='vx-space-status-more' sx={{ fontSize: 11.5, color: 'text.disabled', whiteSpace: 'nowrap' }}>
+          +{parts.length - 1}
+        </Box>
+      )}
+    </Box>
+  );
+}
+
 function TimeCell({ value }: { value: string | null }) {
   const short = shortRelative(value);
   if (!short) return <Dash />;
@@ -203,13 +270,15 @@ function resourceName(row: ResourceViewRow, name: string): string {
 
 const REVISION_FIELDS = new Set(['LastReleasedRevisionNum', 'UpstreamRevisionNum']);
 
-const SPACE_COUNT_COLORS: Record<string, 'warning.main' | 'secondary.main'> = {
-  UnreleasedUnitCount: 'warning.main',
-  UpgradableUnitCount: 'secondary.main',
+/** A Space's counts in the Components view's colours, as its Status chip and the rail's marks. */
+const SPACE_COUNT_COLORS: Record<string, string> = {
+  UnreleasedUnitCount: componentTheme.variation,
+  UpgradableUnitCount: componentTheme.upgrade,
 };
 
 function fieldCell(entity: EntityKind, field: FieldDef, row: EntityRow, rowId: string, primary: boolean, actions: CellActions): ReactNode {
   if (field.type === 'status') return <StatusCell entity={entity} row={row} actions={actions} />;
+  if (entity === 'Space' && field.id === 'Status') return <SpaceStatusCell row={row} />;
   if (field.id === 'HeadRevisionNum' || field.id === 'Unit.HeadRevisionNum') {
     const rev = revisionParts(entity, row);
     if (!rev) return <Dash />;

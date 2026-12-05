@@ -5,6 +5,7 @@ import type { Column, FilterRead, ViewRead } from '@confighub/rtk-query';
 import {
   COLUMN_WIDTHS_ANNOTATION,
   GROUP_BY_ANNOTATION_KEY,
+  FOLD_QUIET_ANNOTATION,
   LAYOUT_ANNOTATION,
   LEGACY_VIEW_TARGET_ANNOTATION,
   MATRIX_AXES_ANNOTATION,
@@ -17,6 +18,18 @@ import {
   hiddenLensKey,
 } from './annotations';
 import { describeLens } from './auto-name';
+import {
+  decodePin,
+  encodePin,
+  isActiveFilter,
+  MAX_PINS,
+  type Pin,
+  pinAnnotationKey,
+  pinFilterText,
+  pinOfColumn,
+  positionalPinKey,
+  samePinField,
+} from './pins';
 import { defaultViewDef, fieldById } from './fields';
 import {
   type IdGen,
@@ -170,8 +183,18 @@ export function viewDefFromSaved(
 
   const layout = annotations[LAYOUT_ANNOTATION];
   if (isLayout(layout)) def.layout = layout;
+  if (entity === 'Space' && annotations[FOLD_QUIET_ANNOTATION] === 'true') def.foldQuiet = true;
   const axes = decodeMatrixAxes(annotations[MATRIX_AXES_ANNOTATION]);
   if (axes) def.matrix = axes;
+
+  // Field pins, one annotation each; the number is the pin's place and its id.
+  const pins: Pin[] = [];
+  for (let n = 1; n <= MAX_PINS; n++) {
+    const value = annotations[pinAnnotationKey(n)];
+    const pin = value ? decodePin(value, `field-pin-${n}`) : null;
+    if (pin) pins.push(pin);
+  }
+  if (pins.length) def.fieldPins = pins;
 
   return { def, warnings };
 }
@@ -263,7 +286,16 @@ export function viewDefToSave(
   }
   annotations[MATRIX_AXES_ANNOTATION] = axes;
   annotations[COLUMN_WIDTHS_ANNOTATION] = fitColumnsAnnotation(def.columns);
-  const groupBy = def.groupBy.join(',');
+  annotations[FOLD_QUIET_ANNOTATION] = def.entity === 'Space' && def.foldQuiet ? 'true' : null;
+  const pins = def.fieldPins ?? [];
+  for (let n = 1; n <= MAX_PINS; n++) {
+    const pin = pins[n - 1];
+    const value = pin ? encodePin(pin) : null;
+    if (value !== null && !fitsAnnotation(value)) return { ok: false, error: 'A pinned field is too long to save. Unpin it.' };
+    annotations[pinAnnotationKey(n)] = value;
+  }
+  // A group on a pin is saved by the pin's place, the id the saved View gives the pin.
+  const groupBy = def.groupBy.map((g) => positionalPinKey(g, def.fieldPins ?? [])).join(',');
   if (!fitsAnnotation(groupBy))
     return { ok: false, error: 'There are too many group levels to save.' };
   annotations[GROUP_BY_ANNOTATION_KEY] = groupBy || null;
@@ -421,6 +453,18 @@ export function decodeDraftParam(param: string): ViewDef | null {
     !(isObject(v.extraColumnSources) && Object.values(v.extraColumnSources).every(isObject))
   )
     return null;
+  const isFilter = (f: unknown) =>
+    f === undefined ||
+    (isObject(f) &&
+      ((f as Record<string, unknown>).values === undefined ||
+        (Array.isArray((f as Record<string, unknown>).values) && ((f as Record<string, unknown>).values as unknown[]).every(isString))) &&
+      ((f as Record<string, unknown>).setHere === undefined || typeof (f as Record<string, unknown>).setHere === 'boolean'));
+  const isPin = (p: unknown) =>
+    isObject(p) &&
+    ['id', 'componentId', 'unit', 'kind', 'name', 'path', 'label'].every((k) => isString((p as Record<string, unknown>)[k])) &&
+    isFilter((p as Record<string, unknown>).filter);
+  if (v.fieldPins !== undefined && !(Array.isArray(v.fieldPins) && v.fieldPins.length <= MAX_PINS && v.fieldPins.every(isPin))) return null;
+  if (v.foldQuiet !== undefined && typeof v.foldQuiet !== 'boolean') return null;
   return { ...(v as unknown as ViewDef), layout, matrix };
 }
 
@@ -429,8 +473,15 @@ export function decodeDraftParam(param: string): ViewDef | null {
 /* ------------------------------------------------------------------------ */
 
 /** A ViewDef with lens ids left out, for "is this a draft?". */
+/** A view as the comparison sees it: lenses without ids, pins by place (a saved View gives them new ids). */
 function normalized(def: ViewDef): string {
-  return JSON.stringify({ ...def, lenses: def.lenses.map(lensSignature) });
+  const pins = def.fieldPins ?? [];
+  return JSON.stringify({
+    ...def,
+    lenses: def.lenses.map(lensSignature),
+    groupBy: def.groupBy.map((g) => positionalPinKey(g, pins)),
+    ...(def.fieldPins ? { fieldPins: pins.map((p) => ({ ...p, id: '' })) } : {}),
+  });
 }
 
 export function viewDefsEqual(a: ViewDef, b: ViewDef): boolean {
@@ -478,6 +529,20 @@ export function diffViewDefs(from: ViewDef, to: ViewDef): string[] {
     .join();
   if (orderBefore !== orderAfter) out.push('Reordered filters');
 
+  // Pinned fields and their filters, matched by the field: a saved View gives its pins new ids.
+  const pinsBefore = from.fieldPins ?? [];
+  const pinsAfter = to.fieldPins ?? [];
+  const filterOf = (p: Pin | undefined) => (p && isActiveFilter(p.filter) ? pinFilterText(p, p.filter) : '');
+  for (const p of pinsAfter) {
+    const old = pinsBefore.find((q) => samePinField(q, p));
+    if (!old) out.push(`Pinned ${p.label}`);
+    const was = filterOf(old);
+    const now = filterOf(p);
+    if (was !== now) out.push(now ? `Filter on a pinned field: ${now}` : `Removed the filter on ${p.label}`);
+  }
+  for (const p of pinsBefore)
+    if (!pinsAfter.some((q) => samePinField(q, p))) out.push(`Unpinned ${p.label}`);
+
   if (from.resourceType !== to.resourceType)
     out.push(
       to.resourceType ? `Resource type: ${to.resourceType}` : 'Removed the resource type',
@@ -487,10 +552,12 @@ export function diffViewDefs(from: ViewDef, to: ViewDef): string[] {
       to.whereData ? `Config data filter: ${to.whereData}` : 'Removed the config data filter',
     );
 
-  if (from.groupBy.join() !== to.groupBy.join()) {
+  const groupKeys = (d: ViewDef) => d.groupBy.map((g) => positionalPinKey(g, d.fieldPins ?? [])).join();
+  const groupName = (g: string) => pinOfColumn(to.fieldPins, g)?.label ?? fieldLabel(e, g);
+  if (groupKeys(from) !== groupKeys(to)) {
     out.push(
       to.groupBy.length
-        ? `Grouped by ${to.groupBy.map((g) => fieldLabel(e, g)).join(' › ')}`
+        ? `Grouped by ${to.groupBy.map(groupName).join(' › ')}`
         : 'Removed grouping',
     );
   }
@@ -517,6 +584,8 @@ export function diffViewDefs(from: ViewDef, to: ViewDef): string[] {
   if (to.columns.some((c) => widthsBefore.has(c.name) && widthsBefore.get(c.name) !== c.width))
     out.push('Resized columns');
 
+  if (!!from.foldQuiet !== !!to.foldQuiet)
+    out.push(to.foldQuiet ? 'Folds the up-to-date Variants' : 'Shows every Variant');
   if (from.layout !== to.layout) out.push(`Layout: ${to.layout}`);
   else if (
     to.layout === 'matrix' &&

@@ -1,9 +1,11 @@
 // Copyright (C) ConfigHub, Inc.
 // SPDX-License-Identifier: MIT
 
+import { componentTheme } from '@/pages/x/apps/componentTheme';
 import { dayjs } from '@/utility/dayjs-setup';
 import { isGoZeroTime } from '@/utility/datetime-utils';
 
+import type { SpaceStatusWord } from '../model/fields';
 import type { EntityKind } from '../model/types';
 
 /**
@@ -52,9 +54,16 @@ export function toolchainColor(toolchain: string): ToolchainColor {
   return 'warning';
 }
 
-const PRIMARY_FIELD: Record<EntityKind, string> = { Unit: 'Slug', Space: 'Slug', Resource: 'ResourceName' };
+export const PRIMARY_FIELD: Record<EntityKind, string> = { Unit: 'Slug', Space: 'Slug', Resource: 'ResourceName' };
 
 /** The column that names the row; it is shown in bold. */
 export function isPrimaryField(entity: EntityKind, name: string): boolean {
   return PRIMARY_FIELD[entity] === name;
 }
+
+/** A Space's worst condition in the colours of the rail's marks and the lineage map. */
+export const SPACE_STATUS_COLOR: Record<Exclude<SpaceStatusWord, 'Up to date'>, string> = {
+  Gated: componentTheme.danger,
+  'Unreleased changes': componentTheme.variation,
+  Stale: componentTheme.upgrade,
+};

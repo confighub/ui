@@ -38,6 +38,12 @@ export function compareFieldValues(
   a: Exclude<AttrValue, null>,
   b: Exclude<AttrValue, null>,
 ): number {
+  if (field.order) {
+    const x = field.order.indexOf(String(a));
+    const y = field.order.indexOf(String(b));
+    if (x !== -1 || y !== -1)
+      return (x === -1 ? field.order.length : x) - (y === -1 ? field.order.length : y);
+  }
   switch (field.type) {
     case 'number': {
       const x = Number(a);
@@ -134,12 +140,16 @@ export function groupLevelFor(
   };
 }
 
-/** The group levels of a view's group-by fields, outermost first; a field that cannot group is left out. */
+/**
+ * The group levels of a view's group-by fields, outermost first; a field that cannot group is left out.
+ * `extra` holds levels that are not fields: a pinned field's value, read in the browser.
+ */
 export function groupLevelsFor(
   entity: EntityKind,
   groupBy: readonly string[],
+  extra?: ReadonlyMap<string, GroupLevel<EntityRow>>,
 ): GroupLevel<EntityRow>[] {
   return groupBy
-    .map((f) => groupLevelFor(entity, f))
+    .map((f) => extra?.get(f) ?? groupLevelFor(entity, f))
     .filter((l): l is GroupLevel<EntityRow> => l !== null);
 }

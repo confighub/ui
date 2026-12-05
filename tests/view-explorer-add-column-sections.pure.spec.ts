@@ -69,6 +69,7 @@ test('the explorer’s own fields go where they belong', () => {
   const space = fieldCatalog('Space');
   expect(sectionOf('Space', space, 'DisplayName')).toBe('Core Identity');
   expect(sectionOf('Space', space, 'TotalUnitCount')).toBe('Units');
+  expect(sectionOf('Space', space, 'Status')).toBe('Units');
   expect(sectionOf('Space', space, 'TotalLinkCount')).toBe('Entities');
 
   const resource = fieldCatalog('Resource');

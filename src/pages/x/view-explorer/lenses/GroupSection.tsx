@@ -11,6 +11,7 @@ import AddIcon from '@mui/icons-material/Add';
 import CloseIcon from '@mui/icons-material/Close';
 import DragIndicatorIcon from '@mui/icons-material/DragIndicator';
 import LayersOutlinedIcon from '@mui/icons-material/LayersOutlined';
+import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
@@ -19,6 +20,7 @@ import Typography from '@mui/material/Typography';
 
 import { useDndHandler } from '../dnd/registry';
 import { type EntityRow, fieldById, fieldCatalog } from '../model/fields';
+import type { GroupLevel } from '../model/grouping';
 import type { EntityKind } from '../model/types';
 import { useExplorerContext } from '../state/context';
 import { GROUP_DROP_DATA, GROUP_DROP_ID, levelId, useHeaderDrag } from './groupDnd';
@@ -55,12 +57,14 @@ function categoriesFor(entity: EntityKind, labelKeys: readonly string[]): Groupa
 interface LevelProps {
   entity: EntityKind;
   field: string;
+  /** The level's name where it is not a field's (a pinned field). */
+  name?: string;
   index: number;
   groups: number;
   onRemove: () => void;
 }
 
-function Level({ entity, field, index, groups, onRemove }: LevelProps) {
+function Level({ entity, field, name, index, groups, onRemove }: LevelProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable(
     {
       id: levelId(field),
@@ -69,6 +73,7 @@ function Level({ entity, field, index, groups, onRemove }: LevelProps) {
   );
   const def = fieldById(entity, field);
   const isLabel = def?.category === 'label' || def?.category === 'space-label';
+  const label = name ?? def?.label ?? field;
   return (
     <Stack
       ref={setNodeRef}
@@ -96,7 +101,7 @@ function Level({ entity, field, index, groups, onRemove }: LevelProps) {
       <Box
         {...attributes}
         {...listeners}
-        aria-label={`Move ${def?.label ?? field}`}
+        aria-label={`Move ${label}`}
         sx={{
           display: 'grid',
           placeItems: 'center',
@@ -116,8 +121,11 @@ function Level({ entity, field, index, groups, onRemove }: LevelProps) {
           label
         </Typography>
       )}
-      <Typography noWrap sx={{ fontSize: 13, fontWeight: 700, minWidth: 0 }}>
-        {def?.label ?? field}
+      {name && (
+        <PushPinOutlinedIcon aria-label='Pinned field' sx={{ fontSize: 13, color: 'primary.main', flexShrink: 0 }} />
+      )}
+      <Typography noWrap sx={{ fontSize: 13, fontWeight: 700, minWidth: 0, ...(name && { fontFamily: 'var(--font-mono, monospace)', fontSize: 12 }) }}>
+        {label}
       </Typography>
       <Typography
         sx={{
@@ -132,7 +140,7 @@ function Level({ entity, field, index, groups, onRemove }: LevelProps) {
       </Typography>
       <IconButton
         size='small'
-        aria-label={`Stop grouping by ${def?.label ?? field}`}
+        aria-label={`Stop grouping by ${label}`}
         onClick={onRemove}
         sx={{ width: 20, height: 20 }}
       >
@@ -147,9 +155,11 @@ interface GroupSectionProps {
   groupBy: readonly string[];
   rows: readonly EntityRow[];
   labelKeys: readonly string[];
+  /** Levels that are not fields (a pinned field's value), by group key, with their names. */
+  extra?: ReadonlyMap<string, { name: string; level: GroupLevel<EntityRow> }>;
 }
 
-export function GroupSection({ entity, groupBy, rows, labelKeys }: GroupSectionProps) {
+export function GroupSection({ entity, groupBy, rows, labelKeys, extra }: GroupSectionProps) {
   const { dispatch } = useExplorerContext();
   const [pickerAnchor, setPickerAnchor] = useState<HTMLElement | null>(null);
   const { setNodeRef, isOver } = useDroppable({
@@ -161,11 +171,13 @@ export function GroupSection({ entity, groupBy, rows, labelKeys }: GroupSectionP
   const counts = useMemo(
     () =>
       groupBy.map((f) => {
+        const level = extra?.get(f)?.level;
+        if (level) return new Set(rows.map((r) => level.value(r) ?? '')).size;
         const def = fieldById(entity, f);
         if (!def) return 0;
         return new Set(rows.map((r) => def.value(r) ?? '')).size;
       }),
-    [entity, groupBy, rows],
+    [entity, groupBy, rows, extra],
   );
 
   const onDragEnd = useMemo(
@@ -226,6 +238,7 @@ export function GroupSection({ entity, groupBy, rows, labelKeys }: GroupSectionP
             key={f}
             entity={entity}
             field={f}
+            name={extra?.get(f)?.name}
             index={i}
             groups={counts[i] ?? 0}
             onRemove={() =>

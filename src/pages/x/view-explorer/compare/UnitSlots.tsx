@@ -1,9 +1,8 @@
 // Copyright (C) ConfigHub, Inc.
 // SPDX-License-Identifier: MIT
 
-import { Fragment, memo, type ReactElement, useCallback, useRef } from 'react';
+import { Fragment, type KeyboardEvent, memo, type MouseEvent, type ReactElement, useCallback, useRef } from 'react';
 
-import type { ExtendedUnitRead } from '@confighub/rtk-query';
 import Box from '@mui/material/Box';
 import Skeleton from '@mui/material/Skeleton';
 
@@ -13,8 +12,8 @@ import { LETTER_SX, letterFor } from '@/pages/x/apps/compare/slotLetter';
 import { CloseGlyph, SwapGlyph } from '@/pages/x/apps/selectorGlyphs';
 import { SWAP_SX } from '@/pages/x/apps/selectorSlotStyles';
 
-import { MAX_COMPARE_SLOTS, removeSlot, swapFirstTwo } from '../model/compare';
-import { slotMeta } from './columns';
+import { type CompareEntity, MAX_COMPARE_SLOTS, removeSlot, swapFirstTwo } from '../model/compare';
+import type { SlotFace } from './columns';
 
 /**
  * The slots A–E above the grid: one card per compared Unit, with its Space,
@@ -27,6 +26,10 @@ import { slotMeta } from './columns';
  * The cards are the shape of the Components slots (letter, label, meta line),
  * made wider because a Unit is named by its slug and its Space, and the meta
  * line needs room for "Space · Target · rev N", which a 36px square cannot hold.
+ *
+ * Compared Spaces have the same slots, named by their Variant. The picker
+ * lists Units only, so there a card is a drag handle alone, and the empty slot
+ * says where to add a Space from.
  */
 
 export interface SlotRequest {
@@ -36,17 +39,21 @@ export interface SlotRequest {
 }
 
 export interface UnitSlotsProps {
-  /** UnitIDs in slot order. */
+  /** What the slots hold. */
+  noun?: CompareEntity;
+  /** Ids in slot order. */
   ids: readonly string[];
-  /** The Units found for those ids. */
-  rowsById: ReadonlyMap<string, ExtendedUnitRead>;
-  /** The Units are still loading: a slot whose Unit is not found yet shows a placeholder. */
+  /** What each card says, for the ids found. */
+  faces: ReadonlyMap<string, SlotFace>;
+  /** The rows are still loading: a slot whose row is not found yet shows a placeholder. */
   loading: boolean;
   /** What the empty slot suggests: "prod-temporal", or "web · checkout-prod". */
   suggestion?: string;
+  /** What the empty slot says when there is no picker to open. */
+  emptyHint?: string;
   onChange: (ids: readonly string[]) => void;
-  /** Choose the Unit for a slot: a click or Enter on a slot, or a click on the empty slot. */
-  onRequestPicker: (request: SlotRequest) => void;
+  /** Choose the Unit for a slot: a click or Enter on a slot, or a click on the empty slot. Absent: no picker. */
+  onRequestPicker?: (request: SlotRequest) => void;
   /** The slot whose picker is open (an index, or `'add'`), drawn pressed. */
   openSlot?: number | 'add' | null;
 }
@@ -157,87 +164,98 @@ const EMPTY_PICKER_SX = {
   '&:hover': { borderColor: componentTheme.borderEdge },
 } as const;
 
-const spaceOf = (row: ExtendedUnitRead | undefined) => row?.Space?.Slug ?? '';
-const slugOf = (row: ExtendedUnitRead | undefined) => row?.Unit?.Slug ?? '';
-
 interface SlotCardProps {
+  noun: CompareEntity;
   id: string;
   index: number;
-  row: ExtendedUnitRead | undefined;
+  face: SlotFace | undefined;
   loading: boolean;
   pressed: boolean;
   onClear: (index: number) => void;
-  onRequestPicker: (request: SlotRequest) => void;
+  onRequestPicker: ((request: SlotRequest) => void) | undefined;
 }
 
 /**
  * A filled slot. The face is the drag handle, by pointer or keyboard (Space,
- * then the arrow keys); a click on it, or Enter, opens the picker to put
- * another Unit in the slot. ✕ is a sibling of the face, never inside it,
- * since a control cannot hold another control.
+ * then the arrow keys); with a picker, a click on it, or Enter, opens the
+ * picker to put another Unit in the slot. ✕ is a sibling of the face, never
+ * inside it, since a control cannot hold another control.
  */
-const SlotCard = memo(function SlotCard({ id, index, row, loading, pressed, onClear, onRequestPicker }: SlotCardProps): ReactElement {
+const SlotCard = memo(function SlotCard({ noun, id, index, face, loading, pressed, onClear, onRequestPicker }: SlotCardProps): ReactElement {
   const letter = letterFor(index);
+  const prefix = `${noun.toLowerCase()}-slot`;
   const { setNodeRef, listeners, attributes } = useCompareColumnDrag(id, SLOTS_DRAG_SCOPE);
-  const meta = row ? slotMeta(row) : undefined;
-  const said = row
-    ? `Slot ${letter} holds ${slugOf(row)} in ${spaceOf(row)}. Choose a different Unit.`
+  const said = face
+    ? `Slot ${letter} holds ${face.name}.${onRequestPicker ? ` Choose a different ${noun}.` : ''}`
     : loading
       ? `Slot ${letter} is loading.`
-      : `Slot ${letter} holds a Unit that could not be loaded.`;
-  return (
-    <Box ref={setNodeRef} data-compare-col={id} data-compare-surface='selectors' sx={CARD_SX}>
-      <Box
-        {...attributes}
-        {...listeners}
-        data-testid={`unit-slot-${letter.toLowerCase()}`}
-        data-unit-id={id}
-        aria-label={said}
-        title='Drag to reorder'
-        aria-haspopup='dialog'
-        aria-expanded={pressed}
-        onClick={(e) => onRequestPicker({ slot: index, anchor: e.currentTarget })}
+      : `Slot ${letter} holds a ${noun} that could not be loaded.`;
+  const picker = onRequestPicker
+    ? {
+        'aria-haspopup': 'dialog' as const,
+        'aria-expanded': pressed,
+        onClick: (e: MouseEvent<HTMLElement>) => onRequestPicker({ slot: index, anchor: e.currentTarget }),
         // Enter chooses another Unit; Space stays the drag's, which would otherwise take both keys.
-        onKeyDown={(e) => {
+        onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
           if (e.key === 'Enter') {
             e.preventDefault();
             onRequestPicker({ slot: index, anchor: e.currentTarget });
             return;
           }
           listeners?.onKeyDown?.(e);
-        }}
+        },
+      }
+    : undefined;
+  return (
+    <Box ref={setNodeRef} data-compare-col={id} data-compare-surface='selectors' sx={CARD_SX}>
+      <Box
+        {...attributes}
+        {...listeners}
+        data-testid={`${prefix}-${letter.toLowerCase()}`}
+        data-unit-id={noun === 'Unit' ? id : undefined}
+        data-space-id={noun === 'Space' ? id : undefined}
+        aria-label={said}
+        title='Drag to reorder'
+        {...picker}
         sx={{ ...FACE_SX, ...PRESSED_SX }}
       >
         <Box component='span' sx={LETTER_SX}>
           {letter}
         </Box>
-        <Box component='span' sx={LABEL_SX} title={slugOf(row) || undefined} data-testid={`unit-slot-label-${letter.toLowerCase()}`}>
-          {row ? slugOf(row) : loading ? <Skeleton variant='text' width='70%' /> : 'Unit not loaded'}
+        <Box component='span' sx={LABEL_SX} title={face?.label || undefined} data-testid={`${prefix}-label-${letter.toLowerCase()}`}>
+          {face ? face.label : loading ? <Skeleton variant='text' width='70%' /> : `${noun} not loaded`}
         </Box>
-        <Box component='span' sx={{ ...META_SX, display: 'flex' }} title={meta ? `${meta.place} · ${meta.rev}` : undefined} data-testid={`unit-slot-meta-${letter.toLowerCase()}`}>
-          {meta ? (
-            // Where the Unit is gives way before its revision, which a slot never cuts.
+        <Box
+          component='span'
+          sx={{ ...META_SX, display: 'flex' }}
+          title={face ? (face.tail ? `${face.place} · ${face.tail}` : face.place) || undefined : undefined}
+          data-testid={`${prefix}-meta-${letter.toLowerCase()}`}
+        >
+          {face ? (
+            // Where the row is gives way before its tail (a revision, a count), which a slot never cuts.
             <>
               <Box component='span' sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {meta.place}
+                {face.place}
               </Box>
-              <Box component='span' sx={{ flex: 'none', whiteSpace: 'pre' }}>
-                {` · ${meta.rev}`}
-              </Box>
+              {face.tail && (
+                <Box component='span' sx={{ flex: 'none', whiteSpace: 'pre' }}>
+                  {face.place ? ` · ${face.tail}` : face.tail}
+                </Box>
+              )}
             </>
           ) : loading ? (
             <Skeleton variant='text' width='40%' />
-          ) : (
+          ) : noun === 'Unit' ? (
             id.slice(0, 8)
-          )}
+          ) : null}
         </Box>
       </Box>
       <Box
         component='button'
         type='button'
-        data-testid={`unit-slot-clear-${letter.toLowerCase()}`}
+        data-testid={`${prefix}-clear-${letter.toLowerCase()}`}
         aria-label={`Clear slot ${letter}`}
-        title='Remove this Unit from the comparison'
+        title={`Remove this ${noun} from the comparison`}
         onPointerDown={(e) => e.stopPropagation()}
         onClick={() => onClear(index)}
         sx={CLEAR_SX}
@@ -248,7 +266,8 @@ const SlotCard = memo(function SlotCard({ id, index, row, loading, pressed, onCl
   );
 });
 
-export function UnitSlots({ ids, rowsById, loading, suggestion, onChange, onRequestPicker, openSlot = null }: UnitSlotsProps) {
+export function UnitSlots({ noun = 'Unit', ids, faces, loading, suggestion, emptyHint, onChange, onRequestPicker, openSlot = null }: UnitSlotsProps) {
+  const prefix = `${noun.toLowerCase()}-slot`;
   const rowRef = useRef<HTMLDivElement | null>(null);
   const latest = useRef(ids);
   latest.current = ids;
@@ -262,9 +281,9 @@ export function UnitSlots({ ids, rowsById, loading, suggestion, onChange, onRequ
       // With no slot left, compare mode ends, and CompareController gives focus back to where it was before.
       if (next.length === 0) return;
       const letter = letterFor(Math.min(index, next.length - 1)).toLowerCase();
-      requestAnimationFrame(() => rowRef.current?.querySelector<HTMLElement>(`[data-testid="unit-slot-${letter}"]`)?.focus());
+      requestAnimationFrame(() => rowRef.current?.querySelector<HTMLElement>(`[data-testid="${prefix}-${letter}"]`)?.focus());
     },
-    [onChange],
+    [onChange, prefix],
   );
 
   const emptyLetter = letterFor(ids.length);
@@ -274,22 +293,23 @@ export function UnitSlots({ ids, rowsById, loading, suggestion, onChange, onRequ
         {emptyLetter}
       </Box>
       <Box component='span' sx={{ ...LABEL_SX, fontWeight: 400 }}>
-        Compare against another Unit
+        Compare against another {noun}
       </Box>
-      <Box component='span' sx={META_SX} data-testid='unit-slot-suggestion'>
-        {suggestion ? `Suggested: ${suggestion}` : 'Add a Unit from the list'}
+      <Box component='span' sx={META_SX} data-testid={`${prefix}-suggestion`}>
+        {suggestion ? `Suggested: ${suggestion}` : (emptyHint ?? `Add a ${noun} from the list`)}
       </Box>
     </>
   );
 
   return (
-    <Box ref={rowRef} role='group' aria-label='Units being compared' data-testid='unit-slots' sx={ROW_SX}>
+    <Box ref={rowRef} role='group' aria-label={`${noun}s being compared`} data-testid={`${prefix}s`} sx={ROW_SX}>
       {ids.map((id, index) => (
         <Fragment key={id}>
           <SlotCard
+            noun={noun}
             id={id}
             index={index}
-            row={rowsById.get(id)}
+            face={faces.get(id)}
             loading={loading}
             pressed={openSlot === index}
             onClear={onClear}
@@ -299,7 +319,7 @@ export function UnitSlots({ ids, rowsById, loading, suggestion, onChange, onRequ
             <Box
               component='button'
               type='button'
-              data-testid='unit-slot-swap'
+              data-testid={`${prefix}-swap`}
               aria-label='Swap A and B'
               title='Swap A and B'
               onClick={() => onChange(swapFirstTwo(latest.current))}
@@ -310,20 +330,25 @@ export function UnitSlots({ ids, rowsById, loading, suggestion, onChange, onRequ
           )}
         </Fragment>
       ))}
-      {ids.length < MAX_COMPARE_SLOTS && (
-        <Box
-          component='button'
-          type='button'
-          data-testid='unit-slot-add'
-          aria-haspopup='dialog'
-          aria-expanded={openSlot === 'add'}
-          aria-label={`Empty slot ${emptyLetter}. Choose a Unit to compare against.`}
-          onClick={(e) => onRequestPicker({ slot: 'add', anchor: e.currentTarget })}
-          sx={{ ...EMPTY_SX, ...EMPTY_PICKER_SX, ...PRESSED_SX }}
-        >
-          {emptyFace}
-        </Box>
-      )}
+      {ids.length < MAX_COMPARE_SLOTS &&
+        (onRequestPicker ? (
+          <Box
+            component='button'
+            type='button'
+            data-testid={`${prefix}-add`}
+            aria-haspopup='dialog'
+            aria-expanded={openSlot === 'add'}
+            aria-label={`Empty slot ${emptyLetter}. Choose a ${noun} to compare against.`}
+            onClick={(e) => onRequestPicker({ slot: 'add', anchor: e.currentTarget })}
+            sx={{ ...EMPTY_SX, ...EMPTY_PICKER_SX, ...PRESSED_SX }}
+          >
+            {emptyFace}
+          </Box>
+        ) : (
+          <Box data-testid={`${prefix}-add`} sx={EMPTY_SX}>
+            {emptyFace}
+          </Box>
+        ))}
     </Box>
   );
 }

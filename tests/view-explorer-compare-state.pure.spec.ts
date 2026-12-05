@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Where a comparison of Units lives, without a browser: per tab in the
- * explorer reducer, cleared with its tab or when the tab stops listing Units,
- * copied to the tab "All units" forks into, never a draft or an undo step,
- * and in the URL as `?compare=`, read once when the page opens.
+ * Where a comparison of Units (or of Spaces) lives, without a browser: per tab
+ * in the explorer reducer, cleared with its tab or when the tab stops listing
+ * what it compares, copied to the tab "All units" forks into, never a draft or
+ * an undo step, and in the URL as `?compare=`, read once when the page opens.
  */
 import { expect, test } from '@playwright/test';
 
@@ -103,8 +103,30 @@ test.describe('compare state in the reducer', () => {
     const s2 = run(s1, { type: 'undo' });
     expect(s2.tabs.find((t) => t.id === 'temp-x')?.work.entity).toBe('Unit');
     expect(compareIdsFor(s2, 'temp-x')).toEqual([]);
-    // A Spaces view never starts comparing.
-    expect(run(s1, { type: 'setCompare', ids: [C] })).toBe(s1);
+    // A Resources view never starts comparing.
+    const s3 = run(s1, { type: 'setEntity', entity: 'Resource' });
+    expect(run(s3, { type: 'setCompare', ids: [C] })).toBe(s3);
+  });
+
+  test('a Spaces view compares its Spaces, and stops when it lists Units again', () => {
+    const s0 = run(initialExplorerState(), { type: 'openTab', tab: temp('temp-s', 'Space') }, { type: 'setCompare', ids: [B, A] });
+    expect(compareIdsFor(s0, 'temp-s')).toEqual([B, A]);
+    // Moving away and back keeps it.
+    const s1 = run(s0, { type: 'activate', tabId: BUILTIN_TAB_ID }, { type: 'activate', tabId: 'temp-s' });
+    expect(compareIdsFor(s1, 'temp-s')).toEqual([B, A]);
+    // The SpaceIDs name no Unit: a switch to Units drops them, and an undo does not bring them back.
+    const s2 = run(s1, { type: 'setEntity', entity: 'Unit' });
+    expect(compareIdsFor(s2, 'temp-s')).toEqual([]);
+    expect(compareIdsFor(run(s2, { type: 'undo' }), 'temp-s')).toEqual([]);
+  });
+
+  test('a first edit of "All units" that lists Spaces forks it without its Units', () => {
+    const s0 = run(initialExplorerState(undefined, 'p'), { type: 'setCompare', ids: [A, B] });
+    const forkId = editTargetTabId(s0);
+    const s1 = run(s0, { type: 'setEntity', entity: 'Space' });
+    expect(s1.activeId).toBe(forkId);
+    expect(compareIdsFor(s1, forkId)).toEqual([]);
+    expect(compareIdsFor(s1, BUILTIN_TAB_ID)).toEqual([A, B]);
   });
 
   test('the first edit of "All units" forks it, and the fork compares the same Units', () => {
@@ -179,19 +201,32 @@ test.describe('compare in the URL', () => {
     expect(open('compare=').notice).toBeNull();
   });
 
-  test('a view that does not list Units compares nothing, and says so', () => {
-    const { state, notice } = open(`view=new&d=${encodeURIComponent(encodeDraftParam(defaultViewDef('Space')))}&compare=${A}`);
+  test('a view of Resources compares nothing, and says so', () => {
+    const { state, notice } = open(`view=new&d=${encodeURIComponent(encodeDraftParam(defaultViewDef('Resource')))}&compare=${A}`);
     expect(state.compare).toBeUndefined();
-    expect(notice).toBe('The link’s comparison was left out, because this view does not list Units.');
+    expect(notice).toBe('The link’s comparison was left out, because this view does not list Units or Spaces.');
+  });
+
+  test('a link to a Spaces view compares its Spaces, and says what it left out in their words', () => {
+    const draft = encodeURIComponent(encodeDraftParam(defaultViewDef('Space')));
+    const { state, notice } = open(`view=new&d=${draft}&compare=${B},${A}`);
+    expect(compareIdsFor(state, state.activeId)).toEqual([B, A]);
+    expect(notice).toBeNull();
+    expect(open(`view=new&d=${draft}&compare=${A},x,${A}`).notice).toBe(
+      'In the link’s comparison, 1 entry is not a Space ID and was left out; 1 Space is named twice and is compared once.',
+    );
   });
 
   test('the notice words follow the counts', () => {
-    expect(compareLinkNotice(decodeCompareParam(`${A},x,y`), true)).toBe('In the link’s comparison, 2 entries are not Unit IDs and were left out.');
-    expect(compareLinkNotice(decodeCompareParam(`${A},${A},${A}`), true)).toBe('In the link’s comparison, 2 Units are named twice and are compared once.');
-    expect(compareLinkNotice(decodeCompareParam([A, B, C, uuid(4), uuid(5), uuid(6)].join(',')), true)).toBe(
+    expect(compareLinkNotice(decodeCompareParam(`${A},x,y`), 'Unit')).toBe('In the link’s comparison, 2 entries are not Unit IDs and were left out.');
+    expect(compareLinkNotice(decodeCompareParam(`${A},${A},${A}`), 'Unit')).toBe('In the link’s comparison, 2 Units are named twice and are compared once.');
+    expect(compareLinkNotice(decodeCompareParam([A, B, C, uuid(4), uuid(5), uuid(6)].join(',')), 'Unit')).toBe(
       'In the link’s comparison, only five Units fit, so 1 was left out.',
     );
-    expect(compareLinkNotice(decodeCompareParam(''), false)).toBeNull();
+    expect(compareLinkNotice(decodeCompareParam([A, B, C, uuid(4), uuid(5), uuid(6), uuid(7)].join(',')), 'Space')).toBe(
+      'In the link’s comparison, only five Spaces fit, so 2 were left out.',
+    );
+    expect(compareLinkNotice(decodeCompareParam(''), null)).toBeNull();
   });
 
   test('a link whose view is gone still compares on "All units", and says both', () => {

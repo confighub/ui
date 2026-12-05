@@ -24,6 +24,8 @@ const SPACE_COLUMN_MAPPING: Record<string, ColumnMapping> = {
   // bare here and as the path `where` and the CLI use.
   Component: { select: ['ComponentID'], include: ['ComponentID'] },
   'Component.Slug': { select: ['ComponentID'], include: ['ComponentID'] },
+  // The Space it takes its configuration from: a pinned field's value is compared with that Space's.
+  UpstreamSpaceID: { select: ['UpstreamSpaceID'] },
   // Aggregate counts are computed by the server rather than selected, so these
   // contribute no fields. They arrive only when the query asks for the rollup
   // (see SPACE_COUNT_COLUMNS); without it every count reads back as zero.
@@ -39,6 +41,8 @@ const SPACE_COLUMN_MAPPING: Record<string, ColumnMapping> = {
   UnlinkedUnitCount: {},
   UpgradableUnitCount: {},
   GatedUnitCount: {},
+  // The status is worded from the Units' counts, so it asks for them as a count column does.
+  Status: {},
 };
 
 /**

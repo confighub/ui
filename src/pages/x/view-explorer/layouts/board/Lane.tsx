@@ -3,6 +3,7 @@
 
 import { useState, type MouseEvent } from 'react';
 
+import { componentTheme } from '@/pages/x/apps/componentTheme';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -13,7 +14,7 @@ import { fieldById, type EntityRow } from '../../model/fields';
 import type { GroupNode } from '../../model/grouping';
 import type { EntityKind } from '../../model/types';
 import type { CellActions } from '../../table/cells/TableCellContent';
-import { shortToolchain, toolchainColor } from '../../table/format';
+import { SPACE_STATUS_COLOR, shortToolchain, toolchainColor } from '../../table/format';
 import { groupMix, groupValueText, mixIsRedundant, type GroupStep } from '../../table/groups';
 import { countOf, type OpenModifiers, pathOf, statusColor } from '../shared';
 import { BoardCard } from './BoardCard';
@@ -98,9 +99,12 @@ export function Lane({ entity, node, rowId, actions, labelKeys, onOpen, onPeek }
   const mix = mixIsRedundant(node.field) ? null : groupMix(entity, node.rows);
   // "3 unreleased", or "1 unreleased unit" when the lane holds something other than Units.
   const tally = (n: number, what: string) => (mix?.ofUnits ? countOf(n, `${what} unit`) : `${n} ${what}`);
+  // A Spaces board's Status lanes take the colours of the Status chips; Up to date stays grey.
   const dot =
     node.field === 'Status'
-      ? statusColor(theme, node.value)
+      ? entity === 'Space'
+        ? (SPACE_STATUS_COLOR[node.value as keyof typeof SPACE_STATUS_COLOR] ?? theme.palette.text.disabled)
+        : statusColor(theme, node.value)
       : node.field.endsWith('ToolchainType') && node.value
         ? theme.palette[toolchainColor(node.value)].main
         : null;
@@ -121,12 +125,12 @@ export function Lane({ entity, node, rowId, actions, labelKeys, onOpen, onPeek }
         </Typography>
         <CountButton count={node.rows.length} title={`Peek at these ${node.rows.length}`} testId='vx-lane-count' onClick={(e) => onPeek(e.currentTarget, path, node.rows)} />
         {mix && mix.unreleased > 0 && (
-          <Typography variant='body2' fontSize={11.5} fontWeight={600} color='warning.main'>
+          <Typography variant='body2' fontSize={11.5} fontWeight={600} color={entity === 'Space' ? componentTheme.variation : 'warning.main'}>
             {tally(mix.unreleased, 'unreleased')}
           </Typography>
         )}
         {mix && mix.upgradable > 0 && (
-          <Typography variant='body2' fontSize={11.5} fontWeight={600} color='secondary.main'>
+          <Typography variant='body2' fontSize={11.5} fontWeight={600} color={entity === 'Space' ? componentTheme.upgrade : 'secondary.main'}>
             {tally(mix.upgradable, 'upgradable')}
           </Typography>
         )}

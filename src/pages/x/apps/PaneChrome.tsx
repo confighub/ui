@@ -287,6 +287,8 @@ export interface PaneTitleRowProps {
   compare?: { pressed: boolean; onToggle: () => void };
   onCreateVariant?: () => void;
   onClose?: () => void;
+  /** The host's own buttons, before the pane's (the View explorer's ↑ ↓ and open in a new tab). */
+  actions?: React.ReactNode;
 }
 
 const nameSx = {
@@ -311,6 +313,7 @@ export function PaneTitleRow({
   compare,
   onCreateVariant,
   onClose,
+  actions,
 }: PaneTitleRowProps) {
   return (
     <Box
@@ -373,6 +376,7 @@ export function PaneTitleRow({
       </Box>
       <TagButtons targets={targets} deliveryPath={deliveryPath} clusterUnit={clusterUnit} narrow={narrow} />
       <Box sx={{ flex: 1, minWidth: 4 }} />
+      {actions}
       {compare && (
         <ChromePeek title='Compare' sub={compare.pressed ? 'Closes the compare bar' : 'Opens the compare bar'}>
           <Box

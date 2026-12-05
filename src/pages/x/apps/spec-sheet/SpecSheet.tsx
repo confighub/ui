@@ -56,6 +56,14 @@ import { variantValues } from './variantValues';
 
 export type SheetScope = 'all' | 'incoming' | 'changes' | 'local' | 'kept';
 
+/** A field as a pin names it: the Unit's slug (the same in every Variant), the resource and the path. */
+export interface PinnableField {
+  unitSlug: string;
+  kind?: string;
+  name?: string;
+  path: string;
+}
+
 interface SpecSheetProps {
   unit: MergedUnit;
   filterText: string;
@@ -87,6 +95,10 @@ interface SpecSheetProps {
   onSetProtection?: (key: string, keep: boolean, committed: boolean) => void;
   /** Whether a bare path is kept on merge now. */
   isProtected?: (path: string) => boolean;
+  /** Show a field as a column of the View explorer (its resource and path); absent elsewhere. */
+  /** A field of this Unit, named by the Unit's slug, its resource and its path. */
+  onTogglePin?: (field: PinnableField) => void;
+  isPinned?: (field: PinnableField) => boolean;
 }
 
 const NEVER_KEPT = () => false;
@@ -208,6 +220,8 @@ export const SpecSheet = memo(function SpecSheet({
   onUnstageEdit,
   onSetProtection,
   isProtected = NEVER_KEPT,
+  onTogglePin,
+  isPinned,
 }: SpecSheetProps) {
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [addingBlockId, setAddingBlockId] = useState<string | null>(null);
@@ -432,9 +446,22 @@ export const SpecSheet = memo(function SpecSheet({
     }
     return out;
   }, [overlay.incoming, overlay.stale, sheet.atoms, states.blockedDeleteKeys, states.guardedKeys, states.upstreamValues]);
+  // The fields the View explorer shows as pinned columns: each marked with a pin where it is drawn.
+  const pinnedKeys = useMemo(() => {
+    if (!isPinned) return undefined;
+    const keys = new Set<string>();
+    for (const r of fullSheet.resources) {
+      for (const p of r.parts) {
+        const atoms = p.titleAtom ? [p.titleAtom, ...p.blocks.flatMap((b) => b.atoms)] : p.blocks.flatMap((b) => b.atoms);
+        for (const a of atoms)
+          if (isPinned({ unitSlug: unit.slug, kind: r.kind, name: r.name, path: a.path })) keys.add(a.key);
+      }
+    }
+    return keys.size > 0 ? keys : undefined;
+  }, [isPinned, fullSheet, unit.slug]);
   const sheetOverlay = useMemo<SheetOverlay>(
-    () => ({ ...overlay, defaults: quietDefaultsOf(defaultFields, sheet, overlay, !!found), upstream }),
-    [overlay, defaultFields, sheet, found, upstream],
+    () => ({ ...overlay, defaults: quietDefaultsOf(defaultFields, sheet, overlay, !!found), upstream, pinned: pinnedKeys }),
+    [overlay, defaultFields, sheet, found, upstream, pinnedKeys],
   );
   const rootRef = useRef<HTMLDivElement | null>(null);
   // The callback is a new function on each render of the pane: only the count drives the effect.
@@ -703,6 +730,23 @@ export const SpecSheet = memo(function SpecSheet({
                 peekTarget.el.focus({ preventScroll: true });
                 closePeek();
               }}
+              {...(onTogglePin
+                ? (() => {
+                    // The field by its resource and path, as Inspect finds it in each Variant.
+                    const resource = fullSheet.resources.find((r) =>
+                      r.parts.some((p) => p.blocks.some((b) => b.atoms.some((a) => a.key === peekTarget.key))),
+                    );
+                    const field = { unitSlug: unit.slug, kind: resource?.kind, name: resource?.name, path: peekTarget.path };
+                    return {
+                      pinned: isPinned?.(field) ?? false,
+                      onTogglePin: () => {
+                        onTogglePin(field);
+                        peekTarget.el.focus({ preventScroll: true });
+                        closePeek();
+                      },
+                    };
+                  })()
+                : {})}
               onInspect={() => {
                 // Inspect takes the card's place: the card closes while Inspect is open.
                 setInspect({

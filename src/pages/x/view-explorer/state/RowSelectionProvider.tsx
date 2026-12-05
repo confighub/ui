@@ -17,7 +17,7 @@ import {
   toggle as toggleRow,
   unselect,
 } from '../model/selection';
-import { compareIdsFor } from '../model/compare';
+import { compareIdsFor, comparesRows } from '../model/compare';
 import { editTargetTabId } from '../model/reducer';
 import { orderedRowIds } from '../model/table-order';
 import { type Shortcut, useEscLayer, useExplorerContext, useRegisterShortcut } from './context';
@@ -27,8 +27,8 @@ import { RowSelectionContext, type RowSelectionValue } from './selection-context
 import { useActiveTab } from './useExplorer';
 
 /**
- * The Table's row selection, kept per tab for this visit, like the folded
- * groups. It changes on every click, is never a draft and is not undone, so
+ * The Table's row selection (a view of Units or of Spaces), kept per tab for
+ * this visit, like the folded groups. It changes on every click, is never a draft and is not undone, so
  * it lives here rather than in the explorer reducer, where each click would
  * re-render everything that reads the explorer state.
  *
@@ -39,7 +39,8 @@ import { useActiveTab } from './useExplorer';
  * (the reducer's fork). That is still the view the rows were picked in, so
  * the fork starts with the selection "All units" had.
  *
- * The Functions panel lists the same Units (`InvokerSelectionSync`).
+ * The Functions panel lists the same Units (`InvokerSelectionSync`). Picked
+ * Spaces are not Units, so a Spaces view gives the panel none.
  */
 
 const NO_IDS: ReadonlySet<string> = new Set();
@@ -72,11 +73,11 @@ function SelectionKeys({ panelRowId, toggle }: { panelRowId: string | null; togg
 }
 
 export function RowSelectionProvider({ panelRowId, children }: Props) {
-  const { def, universe, derived } = useResults();
+  const { def, universe, derived, pinLevels } = useResults();
   const { state } = useExplorerContext();
   const tab = useActiveTab();
   const tabId = tab.id;
-  const enabled = def.entity === 'Unit' && def.layout === 'table';
+  const enabled = comparesRows(def.entity) && def.layout === 'table';
   const [byTab, setByTab] = useState<ReadonlyMap<string, RowSelection>>(() => new Map());
 
   // While "All units" is active, the reducer already knows the id its next edit
@@ -104,10 +105,10 @@ export function RowSelectionProvider({ panelRowId, children }: Props) {
   const hasPicked = picked.size > 0;
   const groupKey = def.groupBy.join('|');
   const tableOrder = useMemo(
-    () => (hasPicked ? orderedRowIds(rows, def.groupBy, def.entity, rowId) : NO_ORDER),
+    () => (hasPicked ? orderedRowIds(rows, def.groupBy, def.entity, rowId, pinLevels) : NO_ORDER),
     // groupKey stands for def.groupBy.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [hasPicked, rows, groupKey, def.entity, rowId],
+    [hasPicked, rows, groupKey, def.entity, rowId, pinLevels],
   );
   const ordered = useMemo(() => orderedPicked(tableOrder, picked), [tableOrder, picked]);
   const letters = useMemo(() => slotLetters(tableOrder, picked), [tableOrder, picked]);
@@ -139,21 +140,23 @@ export function RowSelectionProvider({ panelRowId, children }: Props) {
   const range = useCallback((visibleIds: readonly string[], id: string) => update((s) => applyRange(s, visibleIds, id)), [update]);
   const selectShown = useCallback(() => update((s) => selectAll(s, rows.map(rowId))), [update, rows, rowId]);
   const unselectShown = useCallback(() => update((s) => unselect(s, rows.map(rowId))), [update, rows, rowId]);
+  const pickMany = useCallback((ids: readonly string[]) => update((s) => selectAll(s, ids)), [update]);
+  const unpickMany = useCallback((ids: readonly string[]) => update((s) => unselect(s, ids)), [update]);
   const clear = useCallback(() => update(() => EMPTY_SELECTION), [update]);
 
   // While the tab compares, Esc belongs to compare mode, whichever layer registered first: a
   // tab switch or an undo can bring picked rows back in the same commit compare mode opens in.
-  const comparing = def.entity === 'Unit' && compareIdsFor(state, tabId).length > 0;
+  const comparing = comparesRows(def.entity) && compareIdsFor(state, tabId).length > 0;
   useEscLayer(hasPicked && !comparing, clear);
 
   const value = useMemo<RowSelectionValue>(
-    () => ({ enabled, picked, count: picked.size, letters, orderedPicked: ordered, toggle, pick, range, selectShown, unselectShown, clear }),
-    [enabled, picked, letters, ordered, toggle, pick, range, selectShown, unselectShown, clear],
+    () => ({ enabled, picked, count: picked.size, letters, orderedPicked: ordered, toggle, pick, range, selectShown, unselectShown, pickMany, unpickMany, clear }),
+    [enabled, picked, letters, ordered, toggle, pick, range, selectShown, unselectShown, pickMany, unpickMany, clear],
   );
   return (
     <RowSelectionContext.Provider value={value}>
       {enabled && <SelectionKeys panelRowId={panelRowId} toggle={toggle} />}
-      <InvokerSelectionSync enabled={enabled} ordered={ordered} rows={rows} rowId={rowId} update={update} />
+      <InvokerSelectionSync enabled={enabled && def.entity === 'Unit'} ordered={ordered} rows={rows} rowId={rowId} update={update} />
       {children}
     </RowSelectionContext.Provider>
   );

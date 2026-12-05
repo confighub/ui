@@ -5,6 +5,7 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
 
+import { type DetailLine, DetailsList } from '../../components/DetailsList';
 import { ACTIONS_SECTION, DETAILS } from '../copy';
 import { ActionList } from './ActionList';
 import { GroupContextSection } from './GroupContextSection';
@@ -59,9 +60,10 @@ function DetailsState({ details }: { details: UnitPanelModel['details'] }) {
  * The Summary tab of a Unit: the verdict with its causes and the primary
  * action, the other actions, and the Unit's group. A healthy Unit shows its
  * group before its actions, since the way on is the next Unit that needs
- * attention.
+ * attention. Last, its details: the view's columns (each marked as one) and
+ * the other facts.
  */
-export function UnitSummary({ model }: { model: UnitPanelModel }) {
+export function UnitSummary({ model, details }: { model: UnitPanelModel; details?: readonly DetailLine[] }) {
   const { verdict, actions, links } = model;
   const primary = verdict.primary;
   // Going to the next problem belongs with the group; every other primary with the verdict.
@@ -110,6 +112,11 @@ export function UnitSummary({ model }: { model: UnitPanelModel }) {
       {verdictSection}
       {healthy ? group : actionSection}
       {healthy ? actionSection : group}
+      {details && details.length > 0 && (
+        <Section title='Details' testId='vx-unit-details-section'>
+          <DetailsList lines={details} />
+        </Section>
+      )}
     </Box>
   );
 }

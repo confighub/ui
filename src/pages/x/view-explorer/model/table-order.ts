@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { EntityRow } from './fields';
-import { buildGroupTree, flattenGroups, type GroupNode } from './grouping';
+import { buildGroupTree, flattenGroups, type GroupLevel, type GroupNode } from './grouping';
 import { groupLevelsFor } from './sort';
 import type { EntityKind } from './types';
 
@@ -20,9 +20,17 @@ function rowsInTreeOrder(rows: readonly EntityRow[], tree: readonly GroupNode<En
     .map((i) => i.row);
 }
 
-export function orderedRows(rows: readonly EntityRow[], groupBy: readonly string[], entity: EntityKind): readonly EntityRow[] {
+/** Group levels that are not fields (a pinned field's value), by group key. */
+type ExtraLevels = ReadonlyMap<string, GroupLevel<EntityRow>>;
+
+export function orderedRows(
+  rows: readonly EntityRow[],
+  groupBy: readonly string[],
+  entity: EntityKind,
+  extra?: ExtraLevels,
+): readonly EntityRow[] {
   if (!groupBy.length) return rows;
-  return rowsInTreeOrder(rows, buildGroupTree(rows, groupLevelsFor(entity, groupBy)));
+  return rowsInTreeOrder(rows, buildGroupTree(rows, groupLevelsFor(entity, groupBy, extra)));
 }
 
 /** The Table's order with its group tree and each row's place in it, for the row panel's moves (one lookup per key). */
@@ -37,8 +45,9 @@ export function tableOrder(
   groupBy: readonly string[],
   entity: EntityKind,
   rowId: (row: EntityRow) => string,
+  extra?: ExtraLevels,
 ): TableOrder {
-  const tree = groupBy.length ? buildGroupTree(rows, groupLevelsFor(entity, groupBy)) : [];
+  const tree = groupBy.length ? buildGroupTree(rows, groupLevelsFor(entity, groupBy, extra)) : [];
   const ordered = rowsInTreeOrder(rows, tree);
   return { tree, ordered, index: new Map(ordered.map((r, i) => [rowId(r), i])) };
 }
@@ -48,6 +57,7 @@ export function orderedRowIds(
   groupBy: readonly string[],
   entity: EntityKind,
   rowId: (row: EntityRow) => string,
+  extra?: ExtraLevels,
 ): string[] {
-  return orderedRows(rows, groupBy, entity).map(rowId);
+  return orderedRows(rows, groupBy, entity, extra).map(rowId);
 }
