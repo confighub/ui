@@ -15,6 +15,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 
 import { unitConfigHref } from '../unit-detail/unitDetailHrefs';
+import { ReleaseChangesSection } from './ReleaseChangesSection';
 import {
   releaseChangeOrderHref,
   releaseChangeOrderName,
@@ -54,10 +55,13 @@ function permissionFields(permissions: Permissions | undefined): Array<[string, 
 }
 
 /**
- * Every field of one Release, naming what it references: what `cub release get`
- * shows.
+ * Every field of one Release, naming what it references, and what it ships: what
+ * `cub release get` and `cub release changes` show.
  */
-export const ReleaseDetailsDrawer = ({ release: entry, onClose }: ReleaseDetailsDrawerProps) => {
+export const ReleaseDetailsDrawer = ({
+  release: entry,
+  onClose,
+}: ReleaseDetailsDrawerProps) => {
   const release = entry?.Release;
   const live = release?.LiveStatus;
   const changeOrderHref = entry && releaseChangeOrderHref(entry);
@@ -72,7 +76,12 @@ export const ReleaseDetailsDrawer = ({ release: entry, onClose }: ReleaseDetails
     >
       {entry !== undefined && release !== undefined && (
         <Box sx={{ p: 3 }} data-testid='release-details-drawer'>
-          <Stack direction='row' alignItems='center' justifyContent='space-between' sx={{ mb: 2 }}>
+          <Stack
+            direction='row'
+            alignItems='center'
+            justifyContent='space-between'
+            sx={{ mb: 2 }}
+          >
             <Typography variant='h6' sx={detailsMono}>
               {release.SpaceSlug} release {release.ReleaseNum}
             </Typography>
@@ -118,6 +127,8 @@ export const ReleaseDetailsDrawer = ({ release: entry, onClose }: ReleaseDetails
             />
           </DetailsSection>
 
+          <ReleaseChangesSection release={release} />
+
           <DetailsSection title='Live status'>
             {live ? (
               <DetailsFields
@@ -143,7 +154,10 @@ export const ReleaseDetailsDrawer = ({ release: entry, onClose }: ReleaseDetails
               <Box component='ul' sx={{ m: 0, pl: 2.5, ...detailsMono }}>
                 {skippedUnits.map(([unitId, reason]) => (
                   <li key={unitId}>
-                    <NavLink to={unitConfigHref(release.SpaceID ?? '', unitId)} style={linkStyle}>
+                    <NavLink
+                      to={unitConfigHref(release.SpaceID ?? '', unitId)}
+                      style={linkStyle}
+                    >
                       {unitId}
                     </NavLink>{' '}
                     ({reason})
