@@ -179,9 +179,10 @@ test.describe('Triggers of every Space', () => {
       });
       const [trigger] = await triggersIn(spaceId);
 
-      // The drawer shows the Unit by name and the selection as stored.
+      // The drawer shows the Unit by name and the selection as stored. It opens once the app has
+      // started and read the Trigger, which on a busy CI worker has taken more than 5 seconds.
       await page.goto(`/triggers?edit=${trigger.TriggerID}`);
-      await expect(page.getByTestId('trigger-other-unit-key-0')).toHaveValue('policy');
+      await expect(page.getByTestId('trigger-other-unit-key-0')).toHaveValue('policy', { timeout: 15000 });
       const unitPicker = page.getByTestId('trigger-other-unit-unit-0').getByRole('combobox');
       await expect(unitPicker).toHaveValue(`${base}/${base}-policy-a`);
       await expect(page.getByTestId('trigger-selection-key-0')).toHaveValue('workloads');

@@ -170,9 +170,13 @@ test.describe('Blame tab: dismissing a conflict for good', () => {
     expect(unit.HeadRevisionNum).toBe(before + 2);
 
     // The row is flagged, and the field's drawer says what is dismissed there and where.
+    // A reload starts the app again, and the blame waits for that start: on a busy CI worker it
+    // has taken longer than an assertion waits by default, as the first load above can.
     await page.reload();
     const dismissedRow = blame.getByRole('row').filter({ hasText: 'spec.replicas' });
-    await expect(dismissedRow.getByText('Conflicts dismissed', { exact: true })).toBeVisible();
+    await expect(dismissedRow.getByText('Conflicts dismissed', { exact: true })).toBeVisible({
+      timeout: 20000,
+    });
     await dismissedRow.getByRole('gridcell').nth(2).click();
     const drawerLine = page.getByText(
       /^(Guarded by guard Override(=\w+)?|Subtracted), at spec\.replicas$/,

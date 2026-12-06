@@ -149,16 +149,7 @@ export const clearFilterStateFromUrl = (
 ): void => {
   setSearchParams((prevParams) => {
     const newParams = new URLSearchParams(prevParams);
-
-    // Clear all filter params
-    for (const param of ALL_FILTER_PARAMS) {
-      newParams.delete(param);
-    }
-
-    // Clear all view params
-    for (const param of ALL_VIEW_PARAMS) {
-      newParams.delete(param);
-    }
+    deleteFilterStateParams(newParams);
 
     for (const param of extraParamsToClear) {
       newParams.delete(param);
@@ -166,6 +157,20 @@ export const clearFilterStateFromUrl = (
 
     return newParams;
   });
+};
+
+/**
+ * Delete every filter and view param from `params`, in place. A page that changes what its filters
+ * apply to calls it inside its own `setSearchParams` update, so the query builder sees the filters
+ * cleared by the same navigation.
+ */
+export const deleteFilterStateParams = (params: URLSearchParams): void => {
+  for (const param of ALL_FILTER_PARAMS) {
+    params.delete(param);
+  }
+  for (const param of ALL_VIEW_PARAMS) {
+    params.delete(param);
+  }
 };
 
 /**

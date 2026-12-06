@@ -89,11 +89,8 @@ test.describe('release details drawer: changes', () => {
     await page.waitForResponse(
       (r) => r.url().includes('/api/space') && r.request().method() === 'GET' && r.ok(),
     );
-    try {
-      await new ApiHelper(page).deleteSpace(spaceId, true);
-    } catch {
-      /* ignore */
-    }
+    // A released Unit holds a delete gate, which only a forced delete goes past.
+    if (spaceId) await new ApiHelper(page).deleteSpace(spaceId, true, { force: true });
     await context.close();
   });
 

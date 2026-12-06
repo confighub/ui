@@ -296,14 +296,19 @@ async function seedDraft(page: Page): Promise<DraftSeed> {
 async function teardownDraft(seed: Partial<DraftSeed> | undefined): Promise<void> {
   if (seed === undefined) return;
   const failures: string[] = [];
-  for (const spaceId of [...(seed.spaceIds ?? [])].reverse()) {
+  const deleteSpace = async (spaceId: string) => {
     const response = await hubApi.delete(`/api/space/${spaceId}`, { params: { recursive: 'true', detach: 'true' } }).catch(() => undefined);
     if (!response?.ok()) failures.push(`Space ${spaceId}: ${response?.status() ?? 'no response'}`);
-  }
+  };
+  // The platform Space, the first, holds the ChangeWorkflows the Component allows, so it goes after
+  // the Component; the Component goes after the Spaces it has.
+  const [platformId, ...otherIds] = seed.spaceIds ?? [];
+  for (const spaceId of otherIds.reverse()) await deleteSpace(spaceId);
   if (seed.componentId !== undefined) {
     const response = await hubApi.delete(`/api/component/${seed.componentId}`).catch(() => undefined);
     if (!response?.ok()) failures.push(`Component ${seed.componentId}: ${response?.status() ?? 'no response'}`);
   }
+  if (platformId !== undefined) await deleteSpace(platformId);
   if (failures.length > 0) console.warn(`[change-order-draft] teardown left behind:\n  ${failures.join('\n  ')}`);
 }
 
@@ -518,6 +523,13 @@ test.describe('ChangeOrder draft', () => {
 
       // Leaving prod-eu out leaves no MergeUnits Link in scope: the problem, said under the
       // change, describes the bar, and its fix takes the type that can be promoted.
+      // The create dry run refuses this scope too ("…over MergeUnits links"). That refusal is
+      // about the update type as well, so the blocker below has to name the update type after
+      // the server has answered, not only before: the answer is waited for.
+      const refused = page.waitForResponse(
+        (response) => isChangeOrderCreate(response.request()) && response.status() === 400,
+        { timeout: 30_000 },
+      );
       await page.getByTestId('draft-scope').click();
       await page.getByRole('menu', { name: draftCopy.page.scope.title }).locator(`[data-variant="${fx.variants['prod-eu'].slug}"]`).click();
       await page.keyboard.press('Escape');
@@ -527,6 +539,7 @@ test.describe('ChangeOrder draft', () => {
       await expect(bar()).toHaveAttribute('aria-invalid', 'true');
       await expect(bar()).toHaveAccessibleDescription(new RegExp(draftCopy.problems.updateTypeNoLink('MergeUnits')));
       await expect(createButton(page)).toBeDisabled();
+      await refused;
       // The blocker beside Create takes the keyboard to the chosen option.
       const blocker = sideColumn(page).getByTestId('draft-blocker');
       await expect(blocker).toHaveText(draftCopy.page.blockers.same);

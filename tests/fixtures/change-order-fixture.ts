@@ -736,9 +736,11 @@ export async function buildChangeOrderFixture(
   /** What each deployment Space's deploying tool reports, written onto each Release it publishes. */
   const healthByName: Record<string, LiveHealth> = {};
   const createdSpaceIds: string[] = [];
+  let componentId: string | undefined;
 
   const teardown = async () => {
-    // Reverse order: a Space is deleted after the Spaces that link to it.
+    // Reverse order: a Space is deleted after the Spaces that link to it. Forced, because a Space
+    // that published a Release holds a delete gate. The Component goes last, once it has no Spaces.
     //
     // Failures are swallowed BY DESIGN — teardown runs in `afterAll`, often
     // after the test has already failed, and throwing here replaces the real
@@ -749,16 +751,23 @@ export async function buildChangeOrderFixture(
     const failures: string[] = [];
     for (const spaceId of [...createdSpaceIds].reverse()) {
       try {
-        await api.deleteSpace(spaceId, true);
+        await api.deleteSpace(spaceId, true, { force: true });
       } catch (error) {
-        failures.push(`${spaceId}: ${error instanceof Error ? error.message : String(error)}`);
+        failures.push(`Space ${spaceId}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    if (componentId) {
+      try {
+        await api.deleteComponent(componentId);
+      } catch (error) {
+        failures.push(`Component ${componentId}: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
     if (failures.length > 0) {
       console.warn(
-        `[change-order-fixture] teardown could not delete ${failures.length} of ` +
-          `${createdSpaceIds.length} Space(s); they are now orphaned on this ` +
-          `server and may collide with a later run:\n  ${failures.join('\n  ')}`,
+        `[change-order-fixture] teardown could not delete ${failures.length} ` +
+          `entities; they are now orphaned on this server and may collide with ` +
+          `a later run:\n  ${failures.join('\n  ')}`,
       );
     }
   };
@@ -766,6 +775,7 @@ export async function buildChangeOrderFixture(
   try {
     // ── Spaces, in the component, with the two labels that define the sequence ──
     const component = await api.createComponent(appLabel);
+    componentId = component.ComponentID;
     for (const node of TOPOLOGY) {
       const slug = `${appLabel}-${node.name}`;
       const labels: Record<string, string> = { Owner: 'E2E' };

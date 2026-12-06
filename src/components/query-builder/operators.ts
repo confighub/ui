@@ -530,6 +530,16 @@ export const ENTITY_AVAILABLE_FIELDS: Record<EntityType, FilterFieldType[]> = {
     // Advanced filters
     'where',
   ],
+  Release: [
+    // Common fields (Releases have no slug, and the page picks their creation range itself)
+    'space',
+    'labels',
+    'annotations',
+    // Entity-specific fields
+    'target',
+    // Advanced filters
+    'where',
+  ],
   Trigger: [
     // Common fields
     'space',

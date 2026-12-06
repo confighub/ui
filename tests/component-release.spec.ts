@@ -18,6 +18,17 @@ import { RandomSlugGenerator } from './fixtures/utils/random-slug-generator';
 
 const APP_LABEL = `e2e-release-${RandomSlugGenerator.randomSlugName()}`;
 
+// A released Unit holds a delete gate, which only a forced delete goes past. A failed beforeAll can
+// leave either ID unset.
+async function deleteSpaceAndComponent(
+  api: ApiHelper,
+  spaceId: string | undefined,
+  componentId: string | undefined,
+): Promise<void> {
+  if (spaceId) await api.deleteSpace(spaceId, true, { force: true });
+  if (componentId) await api.deleteComponent(componentId);
+}
+
 /**
  * Navigate to the component page filtered by app label, wait for loading to
  * finish, then click the app in the navigation tree so the flow graph renders.
@@ -27,8 +38,11 @@ async function navigateAndSelectApp(page: Page, appLabel: string): Promise<void>
   await page
     .waitForSelector('[role="progressbar"]', { state: 'hidden', timeout: 20000 })
     .catch(() => {});
-  await expect(page.getByText(appLabel)).toBeVisible({ timeout: 20000 });
-  await page.getByText(appLabel).click();
+  // The tree item, not any text with the label: the trail names the Component
+  // too once it is selected, and two matches fail a strict locator.
+  const treeItem = page.getByTestId(`app-tree-item-${appLabel}`);
+  await expect(treeItem).toBeVisible({ timeout: 20000 });
+  await treeItem.click();
 }
 
 // The release selectors, driven the way a reader drives them. Module scope
@@ -135,6 +149,10 @@ test.describe('component release flow', () => {
   const ociTargetSlug = `${releaseSlug}-oci`;
 
   let releaseSpaceId: string;
+  let releaseComponentId: string | undefined;
+
+  /** The publish endpoint of this block's Space, with or without a query string. */
+  const isPublishUrl = (url: URL) => url.pathname === `/api/space/${releaseSpaceId}/release`;
 
   test.beforeAll(async ({ browser }) => {
     const context = await newAuthorizedContext(browser);
@@ -152,7 +170,7 @@ test.describe('component release flow', () => {
     const releaseSpace = await api.createSpace({
       space: {
         Slug: releaseSlug,
-        ComponentID: (await api.createComponent(APP_LABEL)).ComponentID, Labels: { Owner: 'E2E', Environment: 'staging' },
+        ComponentID: (releaseComponentId = (await api.createComponent(APP_LABEL)).ComponentID), Labels: { Owner: 'E2E', Environment: 'staging' },
       },
     });
     releaseSpaceId = (releaseSpace as { SpaceID: string }).SpaceID;
@@ -229,13 +247,7 @@ test.describe('component release flow', () => {
     await page.waitForResponse(
       (r) => r.url().includes('/api/space') && r.request().method() === 'GET' && r.ok(),
     );
-    const api = new ApiHelper(page);
-
-    try {
-      await api.deleteSpace(releaseSpaceId, true);
-    } catch {
-      /* ignore */
-    }
+    await deleteSpaceAndComponent(new ApiHelper(page), releaseSpaceId, releaseComponentId);
 
     await context.close();
   });
@@ -265,12 +277,15 @@ test.describe('component release flow', () => {
     await expect(releaseBtn).toBeVisible({ timeout: 5000 });
     await expect(releaseBtn).toBeEnabled({ timeout: 5000 });
 
-    // This is the first mutating test in this serial file — the release
-    // history starts empty (no soft-delete rows, no fixture seeding). The
-    // literal string is preserved verbatim from the pre-v7 empty state.
-    await expect(page.getByTestId('release-empty')).toHaveText('No releases yet.', {
-      timeout: 5000,
-    });
+    // This is the first mutating test in this serial file, so the history
+    // holds one entry only: the empty rel-1 the server publishes when a Space
+    // gets its release Target (PublishInitialRelease, #6638).
+    const published = page.locator('[data-testid="release-picker-option"][data-declared="false"]');
+    await openPicker(page, 'a');
+    await expect(published).toHaveCount(1, { timeout: 5000 });
+    await expect(option(page, 'rel-1')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('release-picker-a')).toHaveCount(0);
 
     await releaseBtn.click();
 
@@ -278,15 +293,15 @@ test.describe('component release flow', () => {
     // must go straight to the API call, never through a modal.
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
-    // Publish success: the empty state is replaced by the lane and its first
-    // bar — asserted via the persistent lane rather than the 3s success flash
-    // (transient text is a race-prone signal to poll for).
-    await expect(page.getByText('No releases yet.')).toBeHidden({ timeout: 15000 });
-    await expect(page.getByTestId('release-selectors')).toBeVisible({ timeout: 5000 });
-    await page.getByTestId('release-selector-a').click();
-    await expect(page.locator('[data-testid="release-picker-option"][data-declared="false"]')).toHaveCount(1, {
-      timeout: 5000,
-    });
+    // Publish success: the history holds the new rel-2 — asserted via the
+    // picker rather than the 3s success flash (transient text is a race-prone
+    // signal to poll for). The publish withdraws the empty rel-1, and the pane
+    // lists only published Releases, so rel-2 is the one entry.
+    await expect(async () => {
+      if (!(await page.getByTestId('release-picker-a').count())) await openPicker(page, 'a');
+      await expect(option(page, 'rel-2')).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 15000 });
+    await expect(published).toHaveCount(1);
   });
 
   // ── Deploy-verb failure surfaces the error card ──
@@ -309,8 +324,10 @@ test.describe('component release flow', () => {
     const releaseBtn = page.getByTestId('component-release-button');
     await expect(releaseBtn).toBeEnabled({ timeout: 5000 });
 
-    // Intercept the publish call and return a server error
-    await page.route(`**/api/space/${releaseSpaceId}/release`, async (route) => {
+    // Intercept the publish call and return a server error. Matched on the
+    // path: the client sends the POST with a query string (`release?`), which
+    // a glob ending in `/release` does not match.
+    await page.route(isPublishUrl, async (route) => {
       if (route.request().method() === 'POST') {
         await route.fulfill({
           status: 500,
@@ -346,7 +363,7 @@ test.describe('component release flow', () => {
     const releaseBtn = page.getByTestId('component-release-button');
     await expect(releaseBtn).toBeEnabled({ timeout: 5000 });
 
-    await page.route(`**/api/space/${releaseSpaceId}/release`, async (route) => {
+    await page.route(isPublishUrl, async (route) => {
       if (route.request().method() === 'POST') {
         await route.fulfill({
           status: 200,
@@ -396,6 +413,7 @@ test.describe('component release — height-encoded lane (v7)', () => {
   const historyTargetSlug = `${historySlug}-oci`;
 
   let historySpaceId: string;
+  let historyComponentId: string | undefined;
   let historyUnitId: string;
   let rel1Num: number;
   let rel2Num: number;
@@ -428,7 +446,7 @@ test.describe('component release — height-encoded lane (v7)', () => {
     const api = new ApiHelper(page);
 
     const space = await api.createSpace({
-      space: { Slug: historySlug, ComponentID: (await api.createComponent(HISTORY_APP_LABEL)).ComponentID, Labels: { Owner: 'E2E', Environment: 'staging' } },
+      space: { Slug: historySlug, ComponentID: (historyComponentId = (await api.createComponent(HISTORY_APP_LABEL)).ComponentID), Labels: { Owner: 'E2E', Environment: 'staging' } },
     });
     historySpaceId = (space as { SpaceID: string }).SpaceID;
 
@@ -510,12 +528,7 @@ test.describe('component release — height-encoded lane (v7)', () => {
     const page = await context.newPage();
     await page.goto('/');
     await page.waitForResponse((r) => r.url().includes('/api/space') && r.request().method() === 'GET' && r.ok());
-    const api = new ApiHelper(page);
-    try {
-      await api.deleteSpace(historySpaceId, true);
-    } catch {
-      /* ignore */
-    }
+    await deleteSpaceAndComponent(new ApiHelper(page), historySpaceId, historyComponentId);
     await context.close();
   });
 
@@ -820,6 +833,7 @@ test.describe('component release — container image rows', () => {
 
   const imageSlug = `e2e-img-${RandomSlugGenerator.randomSlugName()}`;
   let imageSpaceId: string;
+  let imageComponentId: string | undefined;
   let rel2Num: number;
 
   /**
@@ -859,7 +873,7 @@ test.describe('component release — container image rows', () => {
     const api = new ApiHelper(page);
 
     const space = await api.createSpace({
-      space: { Slug: imageSlug, ComponentID: (await api.createComponent(IMAGE_APP_LABEL)).ComponentID, Labels: { Owner: 'E2E' } },
+      space: { Slug: imageSlug, ComponentID: (imageComponentId = (await api.createComponent(IMAGE_APP_LABEL)).ComponentID), Labels: { Owner: 'E2E' } },
     });
     imageSpaceId = (space as { SpaceID: string }).SpaceID;
 
@@ -898,11 +912,7 @@ test.describe('component release — container image rows', () => {
     const page = await context.newPage();
     await page.goto('/');
     await page.waitForResponse((r) => r.url().includes('/api/space') && r.request().method() === 'GET' && r.ok());
-    try {
-      await new ApiHelper(page).deleteSpace(imageSpaceId, true);
-    } catch {
-      /* ignore */
-    }
+    await deleteSpaceAndComponent(new ApiHelper(page), imageSpaceId, imageComponentId);
     await context.close();
   });
 
@@ -910,8 +920,9 @@ test.describe('component release — container image rows', () => {
   async function openImageDiff(page: Page): Promise<void> {
     await page.goto(`/components?app=${encodeURIComponent(IMAGE_APP_LABEL)}`);
     await page.waitForSelector('[role="progressbar"]', { state: 'hidden', timeout: 20000 }).catch(() => {});
-    await expect(page.getByText(IMAGE_APP_LABEL)).toBeVisible({ timeout: 20000 });
-    await page.getByText(IMAGE_APP_LABEL).click();
+    const treeItem = page.getByTestId(`app-tree-item-${IMAGE_APP_LABEL}`);
+    await expect(treeItem).toBeVisible({ timeout: 20000 });
+    await treeItem.click();
     const node = page.locator('.react-flow__node').filter({ hasText: imageSlug });
     await expect(node).toBeVisible({ timeout: 10000 });
     await node.click();
@@ -958,6 +969,7 @@ test.describe('component release — resources that share a path', () => {
 
   const sharedSlug = `e2e-shared-${RandomSlugGenerator.randomSlugName()}`;
   let sharedSpaceId: string;
+  let sharedComponentId: string | undefined;
   let sharedUnitId: string;
 
   /** Two ConfigMaps of one Unit, both holding `data.replicas`. */
@@ -976,7 +988,7 @@ test.describe('component release — resources that share a path', () => {
     const api = new ApiHelper(page);
 
     const space = await api.createSpace({
-      space: { Slug: sharedSlug, ComponentID: (await api.createComponent(SHARED_PATH_APP_LABEL)).ComponentID, Labels: { Owner: 'E2E' } },
+      space: { Slug: sharedSlug, ComponentID: (sharedComponentId = (await api.createComponent(SHARED_PATH_APP_LABEL)).ComponentID), Labels: { Owner: 'E2E' } },
     });
     sharedSpaceId = (space as { SpaceID: string }).SpaceID;
     const target = await api.createTarget({ spaceId: sharedSpaceId, slug: `${sharedSlug}-oci` });
@@ -1012,11 +1024,7 @@ test.describe('component release — resources that share a path', () => {
     const page = await context.newPage();
     await page.goto('/');
     await page.waitForResponse((r) => r.url().includes('/api/space') && r.request().method() === 'GET' && r.ok());
-    try {
-      await new ApiHelper(page).deleteSpace(sharedSpaceId, true);
-    } catch {
-      /* ignore */
-    }
+    await deleteSpaceAndComponent(new ApiHelper(page), sharedSpaceId, sharedComponentId);
     await context.close();
   });
 

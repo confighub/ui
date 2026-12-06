@@ -1,6 +1,6 @@
 // Copyright (C) ConfigHub, Inc.
 // SPDX-License-Identifier: MIT
-import { useMemo } from 'react';
+import { createContext, type ReactNode, useContext, useMemo } from 'react';
 
 import { DATE_TIME_GRID_SLOTS, DateTimeCell } from '@/components/data-grid/cells';
 import { NavLink } from '@/components/nav-link/NavLink';
@@ -12,7 +12,7 @@ import type { ExtendedReleaseRead } from '@confighub/rtk-query';
 import Chip from '@mui/material/Chip';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
-import { GridColDef } from '@mui/x-data-grid';
+import { GridColDef, GridOverlay } from '@mui/x-data-grid';
 
 import {
   deriveHealthPresentation,
@@ -88,18 +88,51 @@ function LiveAxisCell({ status, axis }: { status: LiveStatus | undefined; axis: 
   );
 }
 
+/** Defined here, not in the table, so that the grid does not remount it on each render. */
+const NoRowsOverlay = ({ children }: { children?: ReactNode }) => (
+  <GridOverlay sx={{ flexDirection: 'column' }}>{children}</GridOverlay>
+);
+
+interface ToolbarState {
+  hasStateChanged: boolean;
+  onResetState: () => void;
+  filterElement?: ReactNode;
+}
+
+const ToolbarContext = createContext<ToolbarState>({ hasStateChanged: false, onResetState: () => {} });
+
+/**
+ * The grid's toolbar, which reads what it shows from context. A component defined inside the table
+ * would be a new component on each render, so the grid would remount it, and the filters in it
+ * would lose an open menu or a value being typed.
+ */
+const Toolbar = () => {
+  const { hasStateChanged, onResetState, filterElement } = useContext(ToolbarContext);
+  return <DataGridToolbar hasStateChanged={hasStateChanged} onResetState={onResetState} filterElement={filterElement} />;
+};
+
 export interface ReleasesTableProps {
   rows: ReleaseRow[];
   isLoading: boolean;
   /** Opens a Release's details. */
   onReleaseSelect: (releaseId: string) => void;
+  /** What the table shows in place of rows when it has none, such as when filters match none. */
+  noRowsOverlay?: ReactNode;
+  /** Filters for the toolbar, beside its Reset button. */
+  filterElement?: ReactNode;
 }
 
 /**
  * The Releases of a Component's Spaces, newest first: what `cub release list`
  * shows of each, with its Space, as `cub release list` without `--space` does.
  */
-export const ReleasesTable = ({ rows, isLoading, onReleaseSelect }: ReleasesTableProps) => {
+export const ReleasesTable = ({
+  rows,
+  isLoading,
+  onReleaseSelect,
+  noRowsOverlay,
+  filterElement,
+}: ReleasesTableProps) => {
   const {
     handleColumnResize,
     applyStoredWidths,
@@ -287,31 +320,47 @@ export const ReleasesTable = ({ rows, isLoading, onReleaseSelect }: ReleasesTabl
 
   const columns = useMemo(() => applyStoredWidths(baseColumns), [applyStoredWidths, baseColumns]);
 
-  const Toolbar = () => <DataGridToolbar hasStateChanged={hasStateChanged} onResetState={clearStoredState} />;
+  const toolbarState = useMemo(
+    () => ({ hasStateChanged, onResetState: clearStoredState, filterElement }),
+    [hasStateChanged, clearStoredState, filterElement],
+  );
 
   return (
-    <StripedDataGrid
-      data-testid='releases-table'
-      rows={rows}
-      // @ts-expect-error StripedDataGrid is styled from DataGrid, which loses the row type
-      columns={columns}
-      loading={isLoading}
-      onColumnWidthChange={handleColumnResize}
-      columnVisibilityModel={columnVisibilityModel}
-      onColumnVisibilityModelChange={onColumnVisibilityModelChange}
-      sortModel={sortModel}
-      onSortModelChange={onSortModelChange}
-      filterModel={filterModel}
-      onFilterModelChange={onFilterModelChange}
-      paginationModel={paginationModel}
-      onPaginationModelChange={onPaginationModelChange}
-      slots={{ ...DATE_TIME_GRID_SLOTS, toolbar: Toolbar }}
-      initialState={{ pagination: { paginationModel: { page: 0, pageSize: 25 } } }}
-      pageSizeOptions={[10, 25, 50, 100]}
-      disableRowSelectionOnClick
-      checkboxSelection={false}
-      getRowClassName={(params) => (params.indexRelativeToCurrentPage % 2 === 0 ? 'even' : 'odd')}
-      rowHeight={40}
-    />
+    <ToolbarContext.Provider value={toolbarState}>
+      <StripedDataGrid
+        data-testid='releases-table'
+        rows={rows}
+        // @ts-expect-error StripedDataGrid is styled from DataGrid, which loses the row type
+        columns={columns}
+        loading={isLoading}
+        onColumnWidthChange={handleColumnResize}
+        columnVisibilityModel={columnVisibilityModel}
+        onColumnVisibilityModelChange={onColumnVisibilityModelChange}
+        sortModel={sortModel}
+        onSortModelChange={onSortModelChange}
+        filterModel={filterModel}
+        onFilterModelChange={onFilterModelChange}
+        paginationModel={paginationModel}
+        onPaginationModelChange={onPaginationModelChange}
+        slots={{
+          ...DATE_TIME_GRID_SLOTS,
+          toolbar: Toolbar,
+          ...(noRowsOverlay && { noRowsOverlay: NoRowsOverlay, noResultsOverlay: NoRowsOverlay }),
+        }}
+        slotProps={
+          noRowsOverlay
+            ? { noRowsOverlay: { children: noRowsOverlay }, noResultsOverlay: { children: noRowsOverlay } }
+            : undefined
+        }
+        // The overlay is otherwise as tall as an empty grid's body, too short for its button.
+        sx={noRowsOverlay ? { '--DataGrid-overlayHeight': '300px' } : undefined}
+        initialState={{ pagination: { paginationModel: { page: 0, pageSize: 25 } } }}
+        pageSizeOptions={[10, 25, 50, 100]}
+        disableRowSelectionOnClick
+        checkboxSelection={false}
+        getRowClassName={(params) => (params.indexRelativeToCurrentPage % 2 === 0 ? 'even' : 'odd')}
+        rowHeight={40}
+      />
+    </ToolbarContext.Provider>
   );
 };

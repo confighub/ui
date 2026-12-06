@@ -3,7 +3,10 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
+import { FilteredEmptyState } from '@/components/filtered-empty-state/FilteredEmptyState';
 import { Header } from '@/components/header/Header';
+import { deleteFilterStateParams, extractLabelOptions, useQueryBuilder } from '@/components/query-builder';
+import type { NamedEntity } from '@/components/query-builder';
 import { NavLink } from '@/components/nav-link/NavLink';
 import { useListReleaseDetailsSinceChunkedQuery } from '@/hooks/chunkedQueriesApi';
 import { useComponentSlugs } from '@/hooks/useComponentSlugs';
@@ -56,7 +59,9 @@ function readRange(value: string | null): RangeDays {
  * Selecting a Component narrows the heatmap to its row and its neighbours,
  * which leaves the room to the table. A Space in the URL (`?space=<slug>`)
  * narrows the table to that Space's Releases, and selects its Component, if it
- * has one, in the heatmap.
+ * has one, in the heatmap. The filters above the table narrow its Releases
+ * further, by Space, Target, label or where expression; selecting another
+ * Component clears them, since they name what the last one had.
  */
 export default function ReleasesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -86,15 +91,59 @@ export default function ReleasesPage() {
   const since = useMemo(() => heatmapSince(rangeDays, dayjs(today).toDate()), [rangeDays, today]);
 
   const skipReleases = selectedSpaceIds.length === 0;
-  const {
-    data: releases,
-    isFetching: isFetchingReleases,
-    error: releasesError,
-    refetch: refetchReleases,
-  } = useListReleaseDetailsSinceChunkedQuery({ spaceIds: selectedSpaceIds, since }, { skip: skipReleases });
+  // Every Release in the scope, for the filters' choices, and the table when nothing is filtered.
+  const all = useListReleaseDetailsSinceChunkedQuery({ spaceIds: selectedSpaceIds, since }, { skip: skipReleases });
+  const allReleases = all.data;
+
+  const filterSpaces = useMemo(() => {
+    const ids = new Set(selectedSpaceIds);
+    return (spaces ?? []).flatMap(({ Space: space }) =>
+      space?.SpaceID && ids.has(space.SpaceID)
+        ? [{ id: space.SpaceID, name: space.Slug ?? '', labels: space.Labels }]
+        : [],
+    );
+  }, [spaces, selectedSpaceIds]);
+  const filterTargets = useMemo(() => {
+    const targets = new Map<string, NamedEntity>();
+    for (const { Target: target } of allReleases ?? []) {
+      if (target?.TargetID && !targets.has(target.TargetID)) {
+        targets.set(target.TargetID, { id: target.TargetID, name: target.Slug, group: target.SpaceSlug });
+      }
+    }
+    return [...targets.values()].sort(
+      (a, b) => (a.group ?? '').localeCompare(b.group ?? '') || a.name.localeCompare(b.name),
+    );
+  }, [allReleases]);
+  const labelOptions = useMemo(() => extractLabelOptions((allReleases ?? []).map((r) => r.Release)), [allReleases]);
+  const annotationOptions = useMemo(
+    () => extractLabelOptions((allReleases ?? []).map((r) => ({ Labels: r.Release?.Annotations }))),
+    [allReleases],
+  );
+  const { QueryBuilderElement, whereClause, clearFilters } = useQueryBuilder({
+    entityType: 'Release',
+    spaces: filterSpaces,
+    targets: filterTargets,
+    labelOptions,
+    annotationOptions,
+    syncToUrl: true,
+  });
+
+  // The Releases that match the filters, which the server picks.
+  const filtered = useListReleaseDetailsSinceChunkedQuery(
+    { spaceIds: selectedSpaceIds, since, where: whereClause },
+    { skip: skipReleases || !whereClause },
+  );
+  const { data: releases, isFetching: isFetchingReleases } = whereClause ? filtered : all;
+  // A filter the server refuses lists nothing; the table says why and keeps the filters, so they
+  // can be changed. Only a failure to read the unfiltered Releases replaces the table.
+  const filterError = whereClause ? filtered.error : undefined;
+  const refetchAll = all.refetch;
+  const refetchFiltered = filtered.refetch;
   const poll = useCallback(() => {
-    if (!skipReleases) void refetchReleases();
-  }, [skipReleases, refetchReleases]);
+    if (skipReleases) return;
+    void refetchAll();
+    if (whereClause) void refetchFiltered();
+  }, [skipReleases, whereClause, refetchAll, refetchFiltered]);
   usePolling(poll, POLL_MS);
 
   const rows: ReleaseRow[] = useMemo(
@@ -120,6 +169,7 @@ export default function ReleasesPage() {
       updateParams((next) => {
         next.set(COMPONENT_PARAM, row.componentName);
         next.delete(SPACE_PARAM);
+        deleteFilterStateParams(next);
       }),
     [updateParams],
   );
@@ -128,6 +178,7 @@ export default function ReleasesPage() {
       updateParams((next) => {
         next.delete(COMPONENT_PARAM);
         next.delete(SPACE_PARAM);
+        deleteFilterStateParams(next);
       }),
     [updateParams],
   );
@@ -196,13 +247,28 @@ export default function ReleasesPage() {
                 </IconButton>
               </Tooltip>
             </Stack>
-            {releasesError ? (
-              <Alert severity='error'>{getApiErrorMessage(releasesError) || 'Failed to load Releases.'}</Alert>
+            {all.error ? (
+              <Alert severity='error'>{getApiErrorMessage(all.error) || 'Failed to load Releases.'}</Alert>
             ) : (
               <ReleasesTable
                 rows={rows}
                 isLoading={isFetchingReleases && !releases}
                 onReleaseSelect={setSelectedReleaseId}
+                filterElement={
+                  // Shrinks beside the Reset button, so its filters wrap there rather than all moving below it.
+                  <Box sx={{ flex: 1, minWidth: 0 }} data-testid='releases-filters'>
+                    {QueryBuilderElement}
+                  </Box>
+                }
+                noRowsOverlay={
+                  filterError ? (
+                    <Alert severity='error' data-testid='releases-filter-error'>
+                      {getApiErrorMessage(filterError, 'Invalid filter.')}
+                    </Alert>
+                  ) : whereClause ? (
+                    <FilteredEmptyState entityName='Releases' onClearFilters={clearFilters} />
+                  ) : undefined
+                }
               />
             )}
           </Box>

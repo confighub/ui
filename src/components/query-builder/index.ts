@@ -5,6 +5,7 @@ export { QueryBuilder } from './QueryBuilder';
 export { FilterRow } from './FilterRow';
 export { AddFilterButton } from './AddFilterButton';
 export { ViewTabs } from './ViewTabs';
+export { deleteFilterStateParams } from './url-sync';
 export { QueryBuilderProvider, useQueryBuilderContext, type QueryBuilderContextValue } from './QueryBuilderContext';
 export { buildWhereClauses, formatDateForApi, parseDateFromApi, parseWhereClausesToFilters, getFilterDescription, extractLabelOptions, extractSlugs, applyClientSideFilters, areFilterConditionsEqual } from './utils';
 export type { ClientSideFilterContext } from './utils';

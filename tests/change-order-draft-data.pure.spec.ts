@@ -1737,6 +1737,13 @@ test.describe('the create dry run, read', () => {
         'the change order is headed for space payments-prod, which it reaches only through payments-staging',
       ),
     ).toBe('where');
+    // It says "headed for" too, but it refuses the update type, which the draft offers a fix for.
+    expect(
+      refusalRow(
+        400,
+        'none of the spaces the change order is headed for takes changes from another space over MergeUnits links, so there is no change for it to carry; name the spaces that take the change',
+      ),
+    ).toBe('same');
     expect(refusalRow(400, 'something nobody planned for')).toBe('create');
   });
 

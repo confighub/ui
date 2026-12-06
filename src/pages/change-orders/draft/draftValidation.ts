@@ -37,6 +37,10 @@ export function refusalRow(status: number | undefined, message: string): DraftRo
     )
   )
     return 'howMuch';
+  // No Space in scope takes changes over Links of the chosen UpdateType. The words also say
+  // "headed for", but the update type is the decision this refuses: the draft says so on the
+  // same row (`update-type-no-link`), with the type that reaches the scope as its fix.
+  if (/takes changes from another space over \w+ links/i.test(message)) return 'same';
   if (/headed for|InScopeSpaceIDs|space .* not found|\bspaces?\b/i.test(message))
     return 'where';
   if (/\bSlug\b/.test(message)) return 'name';

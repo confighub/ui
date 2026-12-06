@@ -8,7 +8,7 @@ import type {
 /**
  * Entity types supported by the QueryBuilder
  */
-export type EntityType = 'Unit' | 'Target' | 'Space' | 'Trigger' | 'Link' | 'ChangeSet' | 'ChangeOrder';
+export type EntityType = 'Unit' | 'Target' | 'Space' | 'Trigger' | 'Link' | 'ChangeSet' | 'ChangeOrder' | 'Release';
 
 /**
  * Available filter field types

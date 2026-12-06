@@ -59,6 +59,11 @@ export interface ReleasesSinceArg {
   spaceIds: string[];
   /** RFC 3339 time; Releases created at or after it are read. */
   since: string;
+  /**
+   * A where expression the Releases also have to match, such as a filter the user chose. A where
+   * expression is a conjunction of terms, with no grouping, so it is joined to the others with AND.
+   */
+  where?: string;
 }
 
 export interface RecentRevisionsArg {
@@ -369,7 +374,7 @@ const chunkedQueriesApi = confighubApi.injectEndpoints({
           (where) => ({
             url: `/release`,
             params: {
-              where: `${where} AND CreatedAt >= '${arg.since}'`,
+              where: `${where} AND CreatedAt >= '${arg.since}'${arg.where ? ` AND ${arg.where}` : ''}`,
               include: RELEASE_DETAILS_INCLUDE.include,
               distinct_on: 'Off',
             },
@@ -381,7 +386,7 @@ const chunkedQueriesApi = confighubApi.injectEndpoints({
         defaultSerializeQueryArgs({
           endpointName,
           endpointDefinition,
-          queryArgs: { spaceIds: idSet(queryArgs.spaceIds), since: queryArgs.since },
+          queryArgs: { spaceIds: idSet(queryArgs.spaceIds), since: queryArgs.since, where: queryArgs.where ?? '' },
         }),
       providesTags: ['Release'],
     }),

@@ -425,13 +425,19 @@ export class ApiHelper {
    * Delete a space by ID
    * @param spaceId - The unique identifier for the space to delete
    * @param recursive - If true, recursively delete all entities within the space
+   * @param options.force - Also delete contents that hold delete gates, such as released Units
    * @returns Promise that resolves when the space is deleted
    * @throws Error if the request fails
    */
-  async deleteSpace(spaceId: string, recursive = false): Promise<void> {
+  async deleteSpace(
+    spaceId: string,
+    recursive = false,
+    options: { force?: boolean } = {},
+  ): Promise<void> {
     const response = await hubApi.delete(`/api/space/${spaceId}`, {
       params: {
         ...(recursive && { recursive: 'true' }),
+        ...(options.force && { recursive_force: 'true' }),
       },
     });
 
