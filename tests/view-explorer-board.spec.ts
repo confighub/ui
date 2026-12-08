@@ -6,7 +6,7 @@ import { defaultViewDef } from '../src/pages/x/view-explorer/model/fields';
 import type { Lens, ViewDef } from '../src/pages/x/view-explorer/model/types';
 import { encodeDraftParam } from '../src/pages/x/view-explorer/model/view-codec';
 import { expect, hubApi, test } from './fixtures/test';
-import { type ExplorerSeed, readView, seedExplorer, openExplorer, expectOverlaysGone } from './fixtures/view-explorer-seed';
+import { type ExplorerSeed, readView, seedExplorer, openExplorer, expectOverlaysGone, chooseLayout, chooseRows, viewMenu, withColumnOpen } from './fixtures/view-explorer-seed';
 import { RandomSlugGenerator } from './fixtures/utils/random-slug-generator';
 
 /**
@@ -63,6 +63,7 @@ test.describe('view explorer board', () => {
   let problems: string[];
 
   test.beforeEach(async ({ page }) => {
+    await withColumnOpen(page);
     problems = [];
     page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
     page.on('console', (m: ConsoleMessage) => {
@@ -150,13 +151,13 @@ test.describe('view explorer board', () => {
     await openExplorer(page, `/x/view-explorer?view=${view.viewId}`);
     await expect(page.getByTestId('vx-row')).toHaveCount(3);
     await expect(page.getByTestId('vx-group-row')).toHaveCount(2);
-    await expect(page.getByTestId('vx-layout-table')).toHaveAttribute('aria-pressed', 'true');
+    await expect(viewMenu(page)).toHaveAccessibleName(/Table/);
     await expect(page.locator('[data-testid="vx-tab"][data-active]')).not.toHaveAttribute('data-dirty', 'true');
 
     const link = draftUrl(view.viewId, { ...draftOf([spaceLens(seed.spaceSlug)]), layout: 'list' } as unknown as ViewDef);
     await openExplorer(page, link);
     await expect(page.getByTestId('vx-row')).toHaveCount(3);
-    await expect(page.getByTestId('vx-layout-table')).toHaveAttribute('aria-pressed', 'true');
+    await expect(viewMenu(page)).toHaveAccessibleName(/Table/);
     // L no longer picks a layout.
     await page.keyboard.press('l');
     await expect(page.getByTestId('vx-table')).toBeVisible();
@@ -309,9 +310,8 @@ test.describe('view explorer board', () => {
     // Switched to Spaces from All units, the view has no label column, so nothing else asks for labels.
     await openExplorer(page, '/x/view-explorer');
     await expect(page.getByTestId('vx-row').first()).toBeVisible();
-    await page.getByTestId('vx-entity').click();
-    await page.getByRole('menuitem', { name: 'Spaces' }).click();
-    await page.getByTestId('vx-layout-board').click();
+    await chooseRows(page, 'Space');
+    await chooseLayout(page, 'board');
     await expect(page.getByTestId('vx-lane-picker')).toHaveText('env');
     const card = lane(page, 'qa').getByTestId('vx-board-card').filter({ hasText: seed.spaceSlug });
     await expect(card).toHaveCount(1);

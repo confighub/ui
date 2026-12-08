@@ -8,7 +8,7 @@ import { encodeDraftParam } from '../src/pages/x/view-explorer/model/view-codec'
 import { ApiHelper } from './fixtures/api-helper';
 import { expect, newAuthorizedPage, test } from './fixtures/test';
 import { RandomSlugGenerator } from './fixtures/utils/random-slug-generator';
-import { openExplorer } from './fixtures/view-explorer-seed';
+import { openExplorer, viewMenu, withColumnOpen } from './fixtures/view-explorer-seed';
 
 /**
  * A Space row that is a Variant: the rail, the Components view's pane in the row panel, the
@@ -111,15 +111,21 @@ function viewOf(seed: Seed): ViewDef {
       },
     ],
     sort: { column: 'Slug', dir: 'ASC' },
+    // Every Variant shown, up to date or not: these tests open each by name. The fold has its own test.
+    foldQuiet: false,
   };
 }
 
 const panel = (page: Page) => page.getByTestId('vx-row-panel');
 const pane = (page: Page) => panel(page).getByTestId('component-side-pane');
+// One Component's Variants go by their Variant names, each with its slug on hover.
 const rowOf = (page: Page, slug: string) =>
-  page
-    .getByTestId('vx-row')
-    .filter({ has: page.locator('[data-column="Slug"]').getByText(slug, { exact: true }) });
+  page.getByTestId('vx-row').filter({
+    has: page
+      .locator('[data-column="Slug"]')
+      .locator(`[title="${slug}"]`)
+      .or(page.locator('[data-column="Slug"]').getByText(slug, { exact: true })),
+  });
 const lineage = (page: Page) => panel(page).getByTestId('vx-lineage');
 
 async function openVariant(page: Page, seed: Seed, key: keyof Seed['spaces']) {
@@ -166,6 +172,7 @@ test.describe('a Variant in the View explorer', () => {
   });
 
   test.beforeEach(async ({ page }) => {
+    await withColumnOpen(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await openExplorer(
       page,
@@ -200,6 +207,12 @@ test.describe('a Variant in the View explorer', () => {
     await expect(pane(page).getByTestId('vx-variant-action-create')).toBeVisible();
     // One way to compare: rows picked in the table, beside the rail. The pane has no Compare of its own.
     await expect(pane(page).getByTestId('component-compare-toggle')).toHaveCount(0);
+    // The map starts folded to one line with the chain; m shows it whole, and does not switch to the Matrix.
+    await expect(lineage(page)).toHaveAttribute('data-open', 'false');
+    await expect(lineage(page)).toContainText('base');
+    await expect(lineage(page)).toContainText('prod');
+    await panel(page).focus();
+    await page.keyboard.press('m');
     // The map: base, then dev (taken from base directly) and prod with its two Variants; this one ringed.
     await expect(lineage(page)).toHaveAttribute('data-open', 'true');
     await expect(lineage(page).getByTestId('vx-lineage-root')).toHaveText('base');
@@ -214,15 +227,8 @@ test.describe('a Variant in the View explorer', () => {
       '1 of 2 under prod',
     );
 
-    // m folds it to one line with the chain; m shows it again. Neither switches to the Matrix.
-    await panel(page).focus();
-    await page.keyboard.press('m');
-    await expect(lineage(page)).toHaveAttribute('data-open', 'false');
-    await expect(lineage(page)).toContainText('base');
-    await expect(lineage(page)).toContainText('prod');
-    await page.keyboard.press('m');
-    await expect(lineage(page)).toHaveAttribute('data-open', 'true');
     await expect(page.getByTestId('vx-results-main')).toHaveAttribute('data-rail', 'true');
+    await panel(page).focus();
 
     // → steps along the map, and the rail follows.
     await page.keyboard.press('ArrowRight');
@@ -242,6 +248,10 @@ test.describe('a Variant in the View explorer', () => {
     page,
   }) => {
     await openVariant(page, seed, 'east');
+    // The map shown whole, so the list is short enough to scroll the seed's small Deployment.
+    await panel(page).focus();
+    await page.keyboard.press('m');
+    await expect(lineage(page)).toHaveAttribute('data-open', 'true');
     await openWeb(page);
     const list = pane(page).locator('[data-chrome-scroll]');
     // Scroll the image field to the top of the list.
@@ -353,7 +363,9 @@ test.describe('a Variant in the View explorer', () => {
     await expect(listed).toHaveCount(1);
     await expect(listed).toContainText('replicas');
     await expect(listed).toContainText('Deployment web');
-    await header.getByTestId('vx-pin-unpin').click();
+    // Unpin is in the pin's menu; the head has no × of its own.
+    await header.getByTestId('vx-pin-menu-open').click();
+    await page.getByTestId('vx-pin-menu-unpin').click();
     await expect(page.getByTestId('vx-pin-header')).toHaveCount(0);
     await expect(page.getByTestId('vx-pin-value')).toHaveCount(0);
     await expect(page.getByTestId('vx-pinned-section')).toHaveCount(0);
@@ -378,8 +390,13 @@ test.describe('a Variant in the View explorer', () => {
     };
     await openExplorer(page, `/x/view-explorer?view=new&d=${encodeDraftParam(view)}`, /^5 of \d+ spaces$/);
     const rows = page.getByTestId('vx-row');
+    // Each row's slug: one Component's Variants show their Variant name, with the slug on hover.
     const slugs = () =>
-      rows.locator('[data-column="Slug"]').allInnerTexts().then((t) => t.map((x) => x.trim()).sort());
+      rows
+        .locator('[data-column="Slug"]')
+        .evaluateAll((cells) =>
+          cells.map((c) => (c.querySelector('[data-testid="vx-variant-name"]')?.getAttribute('title') ?? c.textContent ?? '').trim()).sort(),
+        );
     const header = page.getByTestId('vx-pin-header');
     const menuValue = (v: string) => page.locator(`[data-testid="vx-pin-filter-value"][data-value="${v}"]`);
     await expect(page.getByTestId('vx-pin-value').first()).toBeVisible();
@@ -459,7 +476,9 @@ test.describe('a Variant in the View explorer', () => {
     await expect(page.getByTestId('vx-row')).toHaveCount(2);
 
     // Unpinned, the field's group and filter go with it.
-    await header.getByTestId('vx-pin-unpin').click();
+    // Unpin is in the pin's menu; the head has no × of its own.
+    await header.getByTestId('vx-pin-menu-open').click();
+    await page.getByTestId('vx-pin-menu-unpin').click();
     await expect(page.getByTestId('vx-group-level')).toHaveCount(0);
     await expect(page.getByTestId('vx-group-row')).toHaveCount(0);
     await expect(page.getByTestId('vx-row')).toHaveCount(5);
@@ -481,10 +500,12 @@ test.describe('a Variant in the View explorer', () => {
     await expect(status('west')).toHaveAttribute('title', /1 with unreleased changes/);
     await expect(status('east')).toHaveText('Up to date');
     // Worst first: west leads the table.
-    await expect(page.getByTestId('vx-row').first()).toContainText(seed.spaces.west.slug);
+    await expect(page.getByTestId('vx-row').first()).toHaveAttribute('data-row-id', seed.spaces.west.id);
     await expect(page.getByTestId('vx-sort-section')).toContainText('Status worst first');
-    // The group's count of unreleased Units is in the chip's colour: one palette in a Spaces table.
+    // A group's count of unreleased Units is in the chip's colour: one palette in a Spaces table. One
+    // Component has no group row, so the Variants are grouped by name for this.
     const chipColor = await status('west').locator('span').first().evaluate((el) => getComputedStyle(el).color);
+    await openExplorer(page, `/x/view-explorer?view=new&d=${encodeDraftParam({ ...view, groupBy: ['Slug'] })}`, /^5 of \d+ spaces$/);
     await expect(page.getByTestId('vx-group-unreleased')).toHaveCSS('color', chipColor);
   });
 
@@ -494,11 +515,16 @@ test.describe('a Variant in the View explorer', () => {
     // After the Status test, west has unreleased changes and the other four are up to date.
     const rows = page.getByTestId('vx-row');
     const fold = page.getByTestId('vx-quiet-row');
+    await viewMenu(page).click();
     await page.getByTestId('vx-fold-quiet').click();
-    await expect(page.getByTestId('vx-fold-quiet')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('vx-view-menu-panel')).toHaveCount(0);
+    await viewMenu(page).click();
+    await expect(page.getByTestId('vx-fold-quiet')).toHaveAttribute('aria-checked', 'true');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('vx-view-menu-panel')).toHaveCount(0);
     await expect(fold).toHaveText('4 up to date');
     await expect(rows).toHaveCount(1);
-    await expect(rows).toContainText(seed.spaces.west.slug);
+    await expect(rows).toHaveAttribute('data-row-id', seed.spaces.west.id);
     // The count is of every Variant shown: folding hides none from the filters.
     await expect(page.getByTestId('vx-count')).toContainText('5 of');
 
@@ -516,5 +542,54 @@ test.describe('a Variant in the View explorer', () => {
     await expect(pane(page)).toHaveAttribute('data-space-id', seed.spaces.prod.id);
     await expect(fold).toHaveAttribute('data-open', 'true');
     await expect(rowOf(page, seed.spaces.prod.slug)).toHaveAttribute('data-selected', 'true');
+  });
+
+  test('one Component reads quietly: Variant names, nothing repeated, status by exception, up to date folded', async ({
+    page,
+  }) => {
+    // After the Status test, west has unreleased changes and the other four are up to date. The view
+    // keeps the defaults: grouped by Component, folding on, no count or time columns.
+    const view: ViewDef = { ...viewOf(seed), groupBy: ['Component'] };
+    delete view.foldQuiet;
+    await openExplorer(page, `/x/view-explorer?view=new&d=${encodeDraftParam(view)}`, /^5 of \d+ spaces$/);
+    const rows = page.getByTestId('vx-row');
+    const head = (column: string) => page.locator(`[role="columnheader"][data-column="${column}"]`);
+
+    // The Component is said by the filter, not by a column or a group row in every line.
+    await expect(head('Component')).toHaveCount(0);
+    await expect(page.getByTestId('vx-group-row')).toHaveCount(0);
+    await expect(head('TotalUnitCount')).toHaveCount(0);
+    await expect(head('UpdatedAt')).toHaveCount(0);
+    await expect(head('Slug')).toContainText('Variant');
+    // Only west needs someone; the four up to date are one row at the end.
+    await expect(rows).toHaveCount(1);
+    await expect(page.getByTestId('vx-quiet-row')).toHaveText('4 up to date');
+    const west = rowOf(page, seed.spaces.west.slug);
+    await expect(west.getByTestId('vx-variant-name')).toHaveText('west');
+    await expect(west.getByTestId('vx-variant-name')).toHaveAttribute('title', seed.spaces.west.slug);
+    await expect(west.locator('[data-vx-space-status]')).toHaveAttribute('data-vx-space-status', 'Unreleased changes');
+
+    // Opened, an up-to-date Variant says nothing in Status: the word is there for assistive technology only.
+    await page.getByTestId('vx-quiet-toggle').click();
+    await expect(rows).toHaveCount(5);
+    const quiet = rowOf(page, seed.spaces.east.slug).locator('[data-vx-space-status]');
+    await expect(quiet).toHaveText('Up to date');
+    expect(await quiet.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThan(2);
+
+    // A row's checkbox shows on hover, and every checkbox once one is ticked.
+    const pick = (slug: string) => rowOf(page, slug).getByTestId('vx-row-pick');
+    await page.mouse.move(5, 5);
+    await expect(pick(seed.spaces.east.slug)).toHaveCSS('opacity', '0');
+    await rowOf(page, seed.spaces.east.slug).hover();
+    await expect(pick(seed.spaces.east.slug)).toHaveCSS('opacity', '1');
+    await pick(seed.spaces.east.slug).click();
+    await page.mouse.move(5, 5);
+    await expect(pick(seed.spaces.dev.slug)).toHaveCSS('opacity', '1');
+    await page.keyboard.press('Escape');
+
+    // The Component column comes back from Add a column, as one of this view's columns.
+    await page.getByTestId('vx-add-column').click();
+    await page.getByTestId('vx-add-column-list').getByRole('menuitem', { name: 'Component', exact: true }).click();
+    await expect(head('Component')).toHaveCount(1);
   });
 });

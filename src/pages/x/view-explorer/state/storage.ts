@@ -22,6 +22,8 @@ export interface StoredTemp {
   id: string;
   name: string;
   work: ViewDef;
+  /** The view as the tab opened (`TabState.opened`). */
+  opened?: ViewDef;
 }
 
 /** Unsaved work on a saved view, and the version of the view it started from. */
@@ -131,15 +133,21 @@ export function explorerStorage(orgId: string): ExplorerStorage {
       const out: StoredTemp[] = [];
       for (const item of v) {
         if (typeof item !== 'object' || item === null) continue;
-        const { id, name, work } = item as Record<string, unknown>;
+        const { id, name, work, opened } = item as Record<string, unknown>;
         if (typeof id !== 'string' || typeof name !== 'string' || typeof work !== 'string') continue;
         const def = decodeDraftParam(work);
-        if (def) out.push({ id, name, work: def });
+        const openedDef = typeof opened === 'string' ? decodeDraftParam(opened) : null;
+        if (def) out.push({ id, name, work: def, ...(openedDef ? { opened: openedDef } : {}) });
       }
       return out;
     },
     writeTemps(temps) {
-      const value = temps.map((t) => ({ id: t.id, name: t.name, work: encodeDraftParam(t.work) }));
+      const value = temps.map((t) => ({
+        id: t.id,
+        name: t.name,
+        work: encodeDraftParam(t.work),
+        ...(t.opened ? { opened: encodeDraftParam(t.opened) } : {}),
+      }));
       write(key('temp-tabs'), value.length ? JSON.stringify(value) : null);
     },
     readDrafts() {

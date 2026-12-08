@@ -116,6 +116,8 @@ const spacesView = (componentSlug: string) => {
         values: [componentSlug],
       },
     ],
+    // Every Variant shown: the tests pick up-to-date ones too.
+    foldQuiet: false,
   };
   return `/x/view-explorer?view=new&d=${encodeDraftParam(def)}`;
 };

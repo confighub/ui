@@ -26,6 +26,9 @@ export interface ResultsValue {
    */
   railOpen: boolean;
   setRailOpen: (open: boolean) => void;
+  /** The filter column is open (docked or floating). The toolbar shows the filters as chips only while it is shut. */
+  filterColumnOpen: boolean;
+  setFilterColumnOpen: (open: boolean) => void;
   /** The values of the view's pinned fields, per Space (a Spaces view). */
   pinValues: PinValues;
   /** A group level for each pinned field, by its group key (`vx:pin:<id>`): its value in each Variant. */

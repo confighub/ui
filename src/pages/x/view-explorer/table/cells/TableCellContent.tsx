@@ -11,6 +11,7 @@ import Stack from '@mui/material/Stack';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
+import { visuallyHidden } from '@mui/utils';
 
 import { resourceDisplayName } from '@/utility/resource-type-functions';
 
@@ -24,7 +25,7 @@ import {
   type FieldDef,
 } from '../../model/fields';
 import type { EntityKind, StatusKind } from '../../model/types';
-import { absoluteTime, SPACE_STATUS_COLOR, shortRelative, shortToolchain, toolchainColor } from '../format';
+import { absoluteTime, SPACE_STATUS_INK, shortRelative, shortToolchain, toolchainColor } from '../format';
 
 /**
  * What one table cell shows. A value a filter can be made from is a button:
@@ -111,7 +112,7 @@ const Ellipsis = forwardRef<HTMLSpanElement, HTMLAttributes<HTMLSpanElement> & {
         overflow: 'hidden',
         textOverflow: 'ellipsis',
         whiteSpace: 'nowrap',
-        fontWeight: strong ? 700 : undefined,
+        fontWeight: strong ? 500 : undefined,
         color: strong ? 'text.primary' : undefined,
       }}
     >
@@ -196,9 +197,11 @@ function SpaceStatusCell({ row }: { row: EntityRow }) {
   const es = row as ExtendedSpaceRead;
   const word = spaceStatusLabel(es);
   if (!word) return <Dash />;
+  // Status by exception: an up-to-date Variant shows nothing, so the eye finds the ones that need
+  // someone. Assistive technology still reads the word.
   if (word === 'Up to date')
     return (
-      <Box component='span' data-vx-space-status={word} sx={{ color: 'text.secondary', fontSize: 12.5, whiteSpace: 'nowrap' }}>
+      <Box component='span' data-vx-space-status={word} sx={visuallyHidden}>
         Up to date
       </Box>
     );
@@ -208,7 +211,7 @@ function SpaceStatusCell({ row }: { row: EntityRow }) {
     (es.UpgradableUnitCount ?? 0) > 0 && `${es.UpgradableUnitCount} stale`,
   ].filter((p): p is string => !!p);
   const total = es.TotalUnitCount;
-  const color = SPACE_STATUS_COLOR[word];
+  const color = SPACE_STATUS_INK[word];
   return (
     <Box
       component='span'
@@ -270,10 +273,13 @@ function resourceName(row: ResourceViewRow, name: string): string {
 
 const REVISION_FIELDS = new Set(['LastReleasedRevisionNum', 'UpstreamRevisionNum']);
 
-/** A Space's counts in the Components view's colours, as its Status chip and the rail's marks. */
+/**
+ * A Space's counts in the Components view's text colours, as its Status chip (`SPACE_STATUS_INK`).
+ * Upgradable takes `upgradeInk`, not the rail marks' lighter purple, which is too faint for small text.
+ */
 const SPACE_COUNT_COLORS: Record<string, string> = {
   UnreleasedUnitCount: componentTheme.variation,
-  UpgradableUnitCount: componentTheme.upgrade,
+  UpgradableUnitCount: componentTheme.upgradeInk,
 };
 
 function fieldCell(entity: EntityKind, field: FieldDef, row: EntityRow, rowId: string, primary: boolean, actions: CellActions): ReactNode {
@@ -284,7 +290,7 @@ function fieldCell(entity: EntityKind, field: FieldDef, row: EntityRow, rowId: s
     if (!rev) return <Dash />;
     return (
       <Box component='span' sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-        <Box component='span' sx={{ color: 'text.primary', fontWeight: 600 }}>
+        <Box component='span' sx={{ color: 'text.primary' }}>
           r{rev.head}
         </Box>
         {rev.live !== null && <Box component='span' sx={{ color: 'text.disabled' }}>{` · live r${rev.live}`}</Box>}

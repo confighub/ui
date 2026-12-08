@@ -171,7 +171,8 @@ function PeekCard({ request, canGoBack, onBack, onDeeper, onClose }: PeekCardPro
     if (blocked) return;
     const { lenses } = mergeSlice(work.lenses, request.lenses, () => newId('lens'));
     onClose();
-    newTemp({ ...work, lenses, groupBy: [...request.groupBy] });
+    // A slice of the view is a change of it: Save shows at once.
+    newTemp({ ...work, lenses, groupBy: [...request.groupBy] }, work);
     toast({ message: `Pinned “${request.title}” as a temporary view.`, severity: 'success' });
   }, [blocked, work, request, onClose, newTemp, toast]);
 

@@ -54,6 +54,7 @@ import {
   railPinWidth,
   toggleFilterValue,
 } from '../model/pins';
+import { foldsQuiet } from '../model/view-codec';
 import type { PinValues } from '../queries/usePinValues';
 import { GroupHeaderRow } from './GroupHeaderRow';
 import { groupPaths, groupValueText, pathLenses } from './groups';
@@ -361,8 +362,8 @@ const TableRow = memo(function TableRow({
                   <Box
                     component='span'
                     title={(row as ExtendedSpaceRead).Space?.Slug}
-                    data-testid='vx-rail-variant'
-                    sx={{ overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 600 }}
+                    data-testid={rail ? 'vx-rail-variant' : 'vx-variant-name'}
+                    sx={{ overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 500 }}
                   >
                     {variantLabel(row)}
                   </Box>
@@ -540,8 +541,20 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
   const tab = useActiveTab();
   const entity = def.entity;
   const { rows, rowId } = derived;
-  // The group names the Component, so the rail names each Variant by its own name.
-  const variantNames = rail && entity === 'Space' && def.groupBy.includes('Component');
+  // Every row is a Variant of one Component: the table says the Component nowhere (the tab and the
+  // filter name it), and names each Variant by its own name.
+  const oneComponent = useMemo(() => {
+    if (entity !== 'Space' || rows.length === 0) return null;
+    const first = (rows[0] as ExtendedSpaceRead).Space?.ComponentID;
+    return first && rows.every((r) => (r as ExtendedSpaceRead).Space?.ComponentID === first) ? first : null;
+  }, [entity, rows]);
+  // In the rail the group names the Component; in the table, one Component does.
+  const variantNames = entity === 'Space' && (rail ? def.groupBy.includes('Component') : !!oneComponent);
+  // The table leaves out a Component group level that would hold every row; the rail keeps its header.
+  const shownGroupBy = useMemo(
+    () => (!rail && oneComponent && def.groupBy[0] === 'Component' ? def.groupBy.slice(1) : def.groupBy),
+    [rail, oneComponent, def.groupBy],
+  );
   const selection = useRowSelection();
   const pickable = selection.enabled;
   const lead = pickable ? PICK_TRACK_WIDTH : 0;
@@ -551,23 +564,35 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
   // a resize starts from what the viewer sees.
   const [measured, setMeasured] = useState<Readonly<Record<string, number>>>({});
   const defaultWidth = useCallback((name: string) => fieldById(entity, name)?.width ?? DEFAULT_WIDTH, [entity]);
-  // A Spaces view's Component column is left out while no Space has a Component
-  // and the viewer has not sized it: an all-empty column only takes room.
-  const shownColumns = useMemo(() => {
-    if (entity !== 'Space') return def.columns;
+  // A Spaces view's Component column is left out while it would say nothing, unless the viewer sized
+  // it: no Space has a Component (an all-empty column), or every row shown is of one Component.
+  const autoHidden = useMemo(() => {
+    if (entity !== 'Space') return null;
+    const column = def.columns.find((c) => c.name === 'Component');
+    if (!column || column.width !== undefined) return null;
     const component = fieldById('Space', 'Component');
     const empty = !!component && universe.rows.every((r) => component.value(r) === null);
-    return empty ? def.columns.filter((c) => c.name !== 'Component' || c.width !== undefined) : def.columns;
-  }, [entity, def.columns, universe.rows]);
+    return empty || oneComponent ? 'Component' : null;
+  }, [entity, def.columns, universe.rows, oneComponent]);
+  const shownColumns = useMemo(
+    () => (autoHidden ? def.columns.filter((c) => c.name !== autoHidden) : def.columns),
+    [def.columns, autoHidden],
+  );
   // Pinned fields (a Spaces view) are columns after the name; they are the view's, not its saved columns.
   const fieldPins = useMemo(() => (entity === 'Space' ? (def.fieldPins ?? []) : []), [entity, def.fieldPins]);
   const pinById = useMemo(() => new Map(fieldPins.map((p) => [p.id, p])), [fieldPins]);
+  // A pin's column shows while a row of its Component does; the filter column still lists it.
+  const shownComponents = useMemo(
+    () => (fieldPins.length ? new Set(rows.map((r) => (r as ExtendedSpaceRead).Space?.ComponentID)) : null),
+    [fieldPins.length, rows],
+  );
   const withPins = useMemo(() => {
-    if (!fieldPins.length) return shownColumns;
+    const pins = fieldPins.filter((p) => shownComponents?.has(p.componentId));
+    if (!pins.length) return shownColumns;
     const at = shownColumns.findIndex((c) => isPrimaryField(entity, c.name)) + 1;
-    const pinned = fieldPins.map((p) => ({ name: pinColumn(p), width: PIN_COLUMN_WIDTH }));
+    const pinned = pins.map((p) => ({ name: pinColumn(p), width: PIN_COLUMN_WIDTH }));
     return [...shownColumns.slice(0, at), ...pinned, ...shownColumns.slice(at)];
-  }, [shownColumns, fieldPins, entity]);
+  }, [shownColumns, fieldPins, shownComponents, entity]);
   const onUnpin = useCallback((pin: Pin) => dispatch({ type: 'removeFieldPin', pinId: pin.id }), [dispatch]);
   const onPinFilter = useCallback(
     (pin: Pin, filter: PinFilter | undefined) => dispatch({ type: 'setPinFilter', pinId: pin.id, filter }),
@@ -640,11 +665,13 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
     return sources;
   }, [tab.baseline, def.extraColumnSources, def.columns]);
   const hiddenViewColumns = useMemo(
-    () =>
-      [...savedSources.keys()]
+    () => [
+      ...(autoHidden ? [{ id: autoHidden, label: headerLabel(entity, autoHidden) }] : []),
+      ...[...savedSources.keys()]
         .filter((name) => !def.columns.some((c) => c.name === name))
         .map((name) => ({ id: name, label: headerLabel(entity, name) })),
-    [savedSources, def.columns, entity],
+    ],
+    [autoHidden, savedSources, def.columns, entity],
   );
 
   // Folded groups are kept per tab for this visit only; a group key names the
@@ -675,12 +702,12 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
       }),
     [tab.id],
   );
-  const foldOn = entity === 'Space' && def.layout === 'table' && !!def.foldQuiet;
+  const foldOn = foldsQuiet(def) && def.layout === 'table';
 
-  const groupKey = def.groupBy.join('|');
+  const groupKey = shownGroupBy.join('|');
   const tree = useMemo(() => {
-    return buildGroupTree(rows, groupLevelsFor(entity, def.groupBy, pinLevels));
-    // groupKey stands for def.groupBy.
+    return buildGroupTree(rows, groupLevelsFor(entity, shownGroupBy, pinLevels));
+    // groupKey stands for shownGroupBy.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, entity, groupKey, pinLevels]);
   const paths = useMemo(() => groupPaths(tree), [tree]);
@@ -775,11 +802,11 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
         anchorEl,
         title,
         lenses: pathLenses(entity, path),
-        groupBy: def.groupBy.slice(node.depth + 1),
+        groupBy: shownGroupBy.slice(node.depth + 1),
         rowIds: node.rows.map(rowId),
       });
     },
-    [paths, entity, slots, def.groupBy, rowId],
+    [paths, entity, slots, shownGroupBy, rowId],
   );
 
   const actions = useMemo<CellActions>(
@@ -889,6 +916,8 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
         : `minmax(0, 1fr)${railPinTracks}`;
   const gridStyle = { '--vx-grid': rail ? `${lead ? `${lead}px ` : ''}${railTracks}` : template } as CSSProperties;
   const allPicked = rows.length > 0 && selection.count === rows.length;
+  // A Spaces table shows a row's checkbox on hover and focus, and every checkbox once one is ticked.
+  const quietPicks = entity === 'Space' && !rail && pickable && selection.count === 0;
   // The rows a group's checkbox picks: those drawn. With Fold up to date on, the Variants behind a closed
   // fold are not drawn, so they are left out; a group that shows only its fold picks them all.
   const pickRowsOf = useCallback(
@@ -935,6 +964,7 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
         onChange={allPicked ? selection.unselectShown : selection.selectShown}
         inputProps={{ 'aria-label': `Select all ${rows.length} ${entity === 'Space' ? (rows.length === 1 ? 'Space' : 'Spaces') : rows.length === 1 ? 'Unit' : 'Units'}` }}
         data-testid='vx-pick-all'
+        className='vx-pick'
         sx={PICK_SX}
       />
     </Box>
@@ -1041,8 +1071,20 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
       aria-label={rail ? 'Results, beside the open row' : 'Results'}
       aria-rowcount={items.length + 1}
       data-testid='vx-table'
+      data-quiet-picks={quietPicks || undefined}
       style={gridStyle}
-      sx={{ flex: 1, minHeight: 0, overflow: 'auto', position: 'relative', overscrollBehavior: 'contain' }}
+      sx={{
+        flex: 1,
+        minHeight: 0,
+        overflow: 'auto',
+        position: 'relative',
+        overscrollBehavior: 'contain',
+        // Hidden from sight only, so each checkbox keeps its name for assistive technology.
+        ...(quietPicks && {
+          '& .vx-pick': { opacity: 0 },
+          '& [role="row"]:hover .vx-pick, & [role="row"]:focus-within .vx-pick': { opacity: 1 },
+        }),
+      }}
     >
       <Box sx={{ minWidth: rail ? 0 : minWidth, width: '100%' }}>
         {!rail && (
@@ -1087,7 +1129,7 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
                   key={c.name}
                   entity={entity}
                   name={c.name}
-                  label={headerLabel(entity, c.name)}
+                  label={variantNames && isPrimaryField(entity, c.name) ? 'Variant' : headerLabel(entity, c.name)}
                   def={def}
                   visible={columnNames}
                   known={!!field}
@@ -1110,6 +1152,8 @@ export function ExplorerTable({ selectedId, onOpenRow, onOpenHref, reveal = null
               labelKeys={labelKeys}
               viewColumns={hiddenViewColumns}
               onAdd={(name) => {
+                // A column the table left out is in the view already: sized, it always shows.
+                if (name === autoHidden) return dispatch({ type: 'resizeColumn', name, width: defaultWidth(name) });
                 const source = savedSources.get(name);
                 dispatch({ type: 'setColumns', columns: [...def.columns, source ? { name, source } : { name }] });
               }}

@@ -7,7 +7,7 @@ import { compileWhere } from '../src/pages/x/view-explorer/model/lens-compile';
 import type { Lens, LensSpec } from '../src/pages/x/view-explorer/model/types';
 import { encodeDraftParam } from '../src/pages/x/view-explorer/model/view-codec';
 import { expect, hubApi, test } from './fixtures/test';
-import { type ExplorerSeed, seedExplorer, openExplorer } from './fixtures/view-explorer-seed';
+import { type ExplorerSeed, seedExplorer, openExplorer, withColumnOpen } from './fixtures/view-explorer-seed';
 
 /**
  * The lens column counts on the client, so its numbers must be the server's.
@@ -153,6 +153,8 @@ test.describe('view explorer: client counts equal the server', () => {
   test.afterAll(async () => {
     await seed.remove();
   });
+  // The count read here is the filter column's.
+  test.beforeEach(async ({ page }) => withColumnOpen(page));
 
   for (const c of CASES) {
     test(c.name, async ({ page }) => {

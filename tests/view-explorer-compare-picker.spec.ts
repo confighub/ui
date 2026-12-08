@@ -4,7 +4,17 @@ import type { ConsoleMessage, Locator, Page, Route } from '@playwright/test';
 
 import { ApiHelper } from './fixtures/api-helper';
 import { expect, hubApi, test } from './fixtures/test';
-import { type ExplorerSeed, FIRST_LOAD_TIMEOUT, LONG_TASK_BUDGET_MS, openExplorer, seedExplorer, viewsNamed } from './fixtures/view-explorer-seed';
+import {
+  type ExplorerSeed,
+  FIRST_LOAD_TIMEOUT,
+  LONG_TASK_BUDGET_MS,
+  openExplorer,
+  seedExplorer,
+  viewsNamed,
+  chooseRows,
+  viewMenu,
+  showEveryVariant,
+} from './fixtures/view-explorer-seed';
 import { applyCpuThrottling } from './fixtures/slow-mode';
 import { RandomSlugGenerator } from './fixtures/utils/random-slug-generator';
 
@@ -455,9 +465,9 @@ test.describe('view explorer compare picker', () => {
   test('a Space view’s drawer has no Compare with…, and `c` opens nothing there', async ({ page }) => {
     const viewId = await view();
     await openExplorer(page, `/x/view-explorer?view=${viewId}`, '9 of');
-    await page.getByTestId('vx-entity').click();
-    await page.getByRole('menuitem', { name: 'Spaces' }).click();
-    await expect(page.getByTestId('vx-entity')).toHaveText(/Spaces/);
+    await chooseRows(page, 'Space');
+    await expect(viewMenu(page)).toHaveAccessibleName(/Spaces/);
+    await showEveryVariant(page);
     await page.getByTestId('vx-row').first().locator('[data-column]').first().click();
     await expect(page.getByTestId('vx-row-panel')).toBeVisible();
     await expect(page.getByTestId('vx-drawer-compare')).toHaveCount(0);

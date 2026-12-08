@@ -202,3 +202,46 @@ export async function reloadExplorer(page: Page, expected?: string | RegExp): Pr
   await page.reload();
   await waitForExplorer(page, expected);
 }
+
+/**
+ * Start as a viewer who opened the filter column before. The column starts shut until a viewer
+ * opens it, and that choice is kept per organization in the browser; a spec that works in the
+ * column stores the choice before the page loads. A choice the test makes itself (fold, then
+ * reload) is kept. Below 1360 px the column still starts folded, as for every viewer.
+ */
+export async function withColumnOpen(page: Page): Promise<void> {
+  const me = (await (await hubApi.get('/api/me')).json()) as { ExternalOrganizationID?: string; OrganizationID?: string };
+  const key = `confighub:view-explorer:${me.ExternalOrganizationID || me.OrganizationID || 'default'}:v1:column`;
+  await page.addInitScript((k) => {
+    if (window.localStorage.getItem(k) === null) window.localStorage.setItem(k, JSON.stringify({ chosen: true, collapsed: false }));
+  }, key);
+}
+
+/** The toolbar's View menu button. Its name says the layout and the kind of row: "View: Table, Units". */
+export const viewMenu = (page: Page) => page.getByTestId('vx-view-menu');
+
+/** Choose how the rows are drawn, in the View menu. The menu closes. */
+export async function chooseLayout(page: Page, layout: 'table' | 'board' | 'matrix'): Promise<void> {
+  await viewMenu(page).click();
+  await page.getByTestId(`vx-layout-${layout}`).click();
+  await expect(page.getByTestId('vx-view-menu-panel')).toHaveCount(0);
+}
+
+/** Choose the kind of row, in the View menu. The menu closes. */
+export async function chooseRows(page: Page, entity: 'Unit' | 'Space' | 'Resource'): Promise<void> {
+  await viewMenu(page).click();
+  await page.getByTestId(`vx-entity-${entity}`).click();
+  await expect(page.getByTestId('vx-view-menu-panel')).toHaveCount(0);
+}
+
+/**
+ * Turn Fold up to date off in a Spaces table, so every Variant is a row, up to date or not. A spec
+ * about something else does this: on a server where every Space is up to date, the fold holds them all.
+ */
+export async function showEveryVariant(page: Page): Promise<void> {
+  await viewMenu(page).click();
+  const fold = page.getByTestId('vx-fold-quiet');
+  if ((await fold.getAttribute('aria-checked')) === 'true') await fold.click();
+  else await page.keyboard.press('Escape');
+  await expect(page.getByTestId('vx-view-menu-panel')).toHaveCount(0);
+}

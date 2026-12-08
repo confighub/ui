@@ -29,6 +29,7 @@ export function ResultsProvider({ children }: { children: ReactNode }) {
   const { viewsById } = useExplorerContext();
   const [preview, setPreview] = useState<readonly Lens[]>([]);
   const [railOpen, setRailOpen] = useState(false);
+  const [filterColumnOpen, setFilterColumnOpen] = useState(false);
   const saved = tab.viewId ? viewsById.get(tab.viewId) : undefined;
 
   const shown = useMemo<ViewDef>(
@@ -89,8 +90,8 @@ export function ResultsProvider({ children }: { children: ReactNode }) {
   }, [shown.entity, shown.fieldPins, pinValues]);
 
   const value = useMemo<ResultsValue>(
-    () => ({ def: shown, saved, universe, derived, preview, setPreview, railOpen, setRailOpen, pinValues, pinLevels }),
-    [shown, saved, universe, derived, preview, railOpen, pinValues, pinLevels],
+    () => ({ def: shown, saved, universe, derived, preview, setPreview, railOpen, setRailOpen, filterColumnOpen, setFilterColumnOpen, pinValues, pinLevels }),
+    [shown, saved, universe, derived, preview, railOpen, filterColumnOpen, pinValues, pinLevels],
   );
   return <ResultsContext.Provider value={value}>{children}</ResultsContext.Provider>;
 }

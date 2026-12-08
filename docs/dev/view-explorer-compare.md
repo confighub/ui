@@ -107,14 +107,14 @@ function on the Units in the `selectedUnits` slice. On this page, that list is t
 
 `results/Toolbar.tsx`, `table/SelectionBar.tsx`, `tabs/SaveActions.tsx`, `results/compact.ts`.
 
-- While one row or more is picked, the selection bar takes the left side of the toolbar. The layout
-  picker and the entity menu are not drawn, and the row count is part of the bar: ✕ (Clear,
+- While one row or more is picked, the selection bar takes the left side of the toolbar. The View
+  menu and the filter chips are not drawn, and the row count is part of the bar: ✕ (Clear,
   "Clear selection · Esc"), "N of M selected", Compare, Functions. Save stays at the right end. To
   change the layout, use `t`, `b` or `m`. To change the entity, clear the selection, or go to Board
   or Matrix first.
 - `SelectionBar` is always the toolbar's first child, so its live region is never remounted.
 - The toolbar is a size container (`vxbar`), because the filter column and the Functions panel take
-  room beside it. Under 600px (`COMPACT`), the selection's buttons and the layout picker show icons
+  room beside it. Under 600px (`COMPACT`), the selection's buttons and the View menu show icons
   only, and the row count is "M/M" (its `title` is "M of M units"). Under 440px (`NARROW`), the
   selection's count is "N of M". Under 760px (`SAVE_COMPACT`), the save actions show icons only.
   Each icon button keeps its name in an `aria-label` and says it in a tooltip.

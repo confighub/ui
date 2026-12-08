@@ -34,7 +34,8 @@ export type ExplorerAction =
   | { type: 'openTab'; tab: TabState }
   | { type: 'closeTab'; tabId: string }
   | { type: 'activate'; tabId: string }
-  | { type: 'newTemp'; tabId: string; def?: ViewDef; entity?: EntityKind }
+  /** `opened`: the view the new tab counts as its start (default: `def`), so a tab made from a change can be saved at once. */
+  | { type: 'newTemp'; tabId: string; def?: ViewDef; entity?: EntityKind; opened?: ViewDef }
   | { type: 'addLenses'; lenses: Lens[] }
   | { type: 'updateLens'; lens: Lens }
   | { type: 'removeLens'; lensId: string }
@@ -134,6 +135,14 @@ export function isDirty(tab: TabState): boolean {
   );
 }
 
+/**
+ * A temporary tab whose view is different from the view it opened with, so it has something to save.
+ * A tab with no record of how it opened counts as changed.
+ */
+export function tempChanged(tab: TabState): boolean {
+  return tab.kind === 'temp' && (!tab.opened || !viewDefsEqual(tab.opened, tab.work));
+}
+
 /** A temporary tab nobody has used or named yet, which goes away when it is left. */
 export function isBlankTemp(tab: TabState): boolean {
   // A name the person gave it is a reason to keep it, even with nothing else changed.
@@ -215,6 +224,7 @@ function editWork(
       kind: 'temp',
       name: '',
       baseline: null,
+      opened: tab.work,
       work: result.work,
       history: [tab.work],
       pinned: false,
@@ -267,6 +277,7 @@ function reduce(state: ExplorerState, action: ExplorerAction): ExplorerState {
         kind: 'temp',
         name: '',
         baseline: null,
+        opened: action.opened ?? work,
         work,
         history: [],
         pinned: false,
@@ -396,9 +407,9 @@ function reduce(state: ExplorerState, action: ExplorerAction): ExplorerState {
       return editWork(state, (w) => ({ work: { ...w, layout: action.layout } }));
     case 'setFoldQuiet':
       return editWork(state, (w) => {
-        if (!!w.foldQuiet === action.on) return null;
-        if (action.on) return { work: { ...w, foldQuiet: true } };
-        // Off: no key, so the view reads as it did before the toggle existed.
+        if ((w.foldQuiet !== false) === action.on) return null;
+        if (!action.on) return { work: { ...w, foldQuiet: false } };
+        // On is the default: no key, so the view reads as a view that never turned it off.
         const rest: ViewDef = { ...w };
         delete rest.foldQuiet;
         return { work: rest };
@@ -442,6 +453,7 @@ function reduce(state: ExplorerState, action: ExplorerAction): ExplorerState {
       return replaceTab(state, {
         ...tab,
         kind: 'saved',
+        opened: undefined,
         name: action.name,
         viewId: action.viewId,
         filterId: action.filterId,

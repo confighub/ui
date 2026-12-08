@@ -3,7 +3,18 @@
 import type { ConsoleMessage, Locator, Page, Route } from '@playwright/test';
 
 import { expect, hubApi, test } from './fixtures/test';
-import { type ExplorerSeed, LONG_TASK_BUDGET_MS, openExplorer, seedExplorer, viewsNamed } from './fixtures/view-explorer-seed';
+import {
+  type ExplorerSeed,
+  LONG_TASK_BUDGET_MS,
+  openExplorer,
+  seedExplorer,
+  viewsNamed,
+  chooseLayout,
+  chooseRows,
+  viewMenu,
+  withColumnOpen,
+  showEveryVariant,
+} from './fixtures/view-explorer-seed';
 import { RandomSlugGenerator } from './fixtures/utils/random-slug-generator';
 
 /**
@@ -51,6 +62,7 @@ test.describe('view explorer row selection', () => {
   };
 
   test.beforeEach(async ({ page }) => {
+    await withColumnOpen(page);
     problems = [];
     names = [];
     page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
@@ -225,29 +237,27 @@ test.describe('view explorer row selection', () => {
     await expect(count(page)).toHaveText(/^2 of \d+ selected$/);
     expect(await pickedSlugs(page)).toEqual(['alpha', 'gamma']);
 
-    // While rows are picked, the selection bar stands in place of the layout and entity pickers.
-    await expect(page.getByTestId('vx-entity')).toHaveCount(0);
-    await expect(page.getByTestId('vx-layout-board')).toHaveCount(0);
-    // Board has no track and no selection bar, so the pickers come back.
+    // While rows are picked, the selection bar stands in place of the View menu.
+    await expect(viewMenu(page)).toHaveCount(0);
+    // Board has no track and no selection bar, so the View menu comes back.
     await row(page, 'alpha').focus();
     await page.keyboard.press('b');
     await expect(page.getByTestId('vx-table')).toHaveCount(0);
     await expect(bar(page)).toHaveCount(0);
-    await expect(page.getByTestId('vx-layout-board')).toHaveAttribute('aria-pressed', 'true');
+    await expect(viewMenu(page)).toHaveAccessibleName(/Board/);
 
     // A Spaces table has a track of its own: the picked Units are not Spaces, so nothing is picked there and
     // there is no selection bar; back on a Units table the selection is there.
-    await page.getByTestId('vx-entity').click();
-    await page.getByRole('menuitem', { name: 'Spaces' }).click();
-    await expect(page.getByTestId('vx-entity')).toHaveText(/Spaces/);
-    await page.getByTestId('vx-layout-table').click();
+    await chooseRows(page, 'Space');
+    await expect(viewMenu(page)).toHaveAccessibleName(/Spaces/);
+    await chooseLayout(page, 'table');
     await expect(page.getByTestId('vx-table')).toBeVisible();
+    await showEveryVariant(page);
     await expect(page.getByTestId('vx-pick-all')).toHaveCount(1);
     await expect(page.getByTestId('vx-row-pick').first()).toBeAttached();
     await expect(page.locator('[data-testid="vx-row"][data-picked="true"]')).toHaveCount(0);
     await expect(bar(page)).toHaveCount(0);
-    await page.getByTestId('vx-entity').click();
-    await page.getByRole('menuitem', { name: 'Units' }).click();
+    await chooseRows(page, 'Unit');
     await expect(count(page)).toHaveText(/^2 of \d+ selected$/);
   });
 

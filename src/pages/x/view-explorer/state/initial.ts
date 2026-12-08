@@ -121,7 +121,7 @@ export function buildInitialState({ views, storage, params }: InitialInput): Ini
   for (const id of pins) open(id, true, drafts[id]?.work);
   for (const id of Object.keys(drafts)) open(id, false, drafts[id].work);
   for (const t of storage.readTemps()) {
-    tabs.push({ id: t.id, kind: 'temp', name: t.name, baseline: null, work: t.work, history: [], pinned: false });
+    tabs.push({ id: t.id, kind: 'temp', name: t.name, baseline: null, opened: t.opened, work: t.work, history: [], pinned: false });
   }
 
   let activeId = BUILTIN_TAB_ID;
@@ -140,7 +140,7 @@ export function buildInitialState({ views, storage, params }: InitialInput): Ini
       const kept = drafts[viewParam]?.work;
       if (linked && kept && !viewDefsEqual(alignLensIds(tab.baseline ?? kept, kept), linked)) {
         // This browser has its own unsaved changes to the view: never replace them. The link's draft opens beside them.
-        const temp: TabState = { id: newId('temp'), kind: 'temp', name: '', baseline: null, work: linked, history: [], pinned: false };
+        const temp: TabState = { id: newId('temp'), kind: 'temp', name: '', baseline: null, opened: linked, work: linked, history: [], pinned: false };
         tabs.push(temp);
         activeId = temp.id;
         notice = `The link’s changes opened in a new tab, so your own unsaved changes to “${tab.name}” are kept.`;
@@ -165,7 +165,7 @@ export function buildInitialState({ views, storage, params }: InitialInput): Ini
       activeId = kept.id;
     } else if (draft) {
       // Another browser's tab id may name a different local tab: the link's view always gets a tab of its own.
-      const tab: TabState = { id: newId('temp'), kind: 'temp', name: '', baseline: null, work: draft, history: [], pinned: false };
+      const tab: TabState = { id: newId('temp'), kind: 'temp', name: '', baseline: null, opened: draft, work: draft, history: [], pinned: false };
       tabs.push(tab);
       activeId = tab.id;
     } else if (kept) {

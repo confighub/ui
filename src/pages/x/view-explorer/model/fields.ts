@@ -699,8 +699,8 @@ export function tokenKeys(entity: EntityKind): string[] {
 const DEFAULT_COLUMNS: Record<EntityKind, readonly string[]> = {
   Unit: ['Slug', 'Space', 'Target', 'ToolchainType', 'HeadRevisionNum', 'Status', 'UpdatedAt'],
   // The status sums up the Units' counts (its chip names the worst, its hover the counts), so the
-  // count columns are left to Add a column.
-  Space: ['Slug', 'Status', 'Component', 'TotalUnitCount', 'UpdatedAt'],
+  // count columns, Units and Updated are left to Add a column.
+  Space: ['Slug', 'Status', 'Component'],
   Resource: [
     'ResourceName',
     'ResourceType',

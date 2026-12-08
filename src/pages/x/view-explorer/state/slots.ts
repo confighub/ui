@@ -68,6 +68,10 @@ export interface ExplorerSlots {
   toggleRailTable: () => boolean;
   /** With a Variant open in the panel: fold its lineage map to one line, or show it whole. False otherwise. */
   toggleLineageMap: () => boolean;
+  /** Open the filter column, or fold it: the View menu's item and the chips' "+N more". */
+  toggleFilterColumn: () => void;
+  /** Open one lens's editor under `anchorEl` (a toolbar chip), or close it when it is already open there. */
+  openLensEditor: (request: { lensId: string; anchorEl: HTMLElement }) => void;
 }
 
 export type SlotName = keyof ExplorerSlots;
@@ -85,4 +89,6 @@ export const NOOP_SLOTS: ExplorerSlots = {
   openRow: () => undefined,
   toggleRailTable: () => false,
   toggleLineageMap: () => false,
+  toggleFilterColumn: () => undefined,
+  openLensEditor: () => undefined,
 };

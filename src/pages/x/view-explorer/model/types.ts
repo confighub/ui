@@ -170,9 +170,10 @@ export interface ViewDef {
   fieldPins?: Pin[];
   /**
    * A Spaces view folds each group's up-to-date Variants into one row ("12 up to date"), so the
-   * Variants that need attention are what the table shows. Absent when off.
+   * Variants that need attention are what the table shows. On by default: `false` turns it off, and
+   * on has no key (`foldsQuiet` in `view-codec.ts`).
    */
-  foldQuiet?: boolean;
+  foldQuiet?: false;
 }
 
 /**
@@ -196,6 +197,11 @@ export interface TabState {
   spaceId?: string;
   name: string;
   baseline: ViewDef | null;
+  /**
+   * A temporary tab's view as it opened, so Save shows only once the view changed
+   * (`tempChanged`). Absent on a tab kept from before it was recorded.
+   */
+  opened?: ViewDef;
   work: ViewDef;
   /** Earlier `work` values, oldest first, for undo. */
   history: ViewDef[];

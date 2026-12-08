@@ -96,8 +96,8 @@ export function useTabActions() {
    * so keys typed straight after `n` or "+" land in it and none are lost.
    */
   const newTemp = useCallback(
-    (def?: ViewDef) => {
-      dispatch({ type: 'newTemp', tabId: newId('temp'), def });
+    (def?: ViewDef, opened?: ViewDef) => {
+      dispatch({ type: 'newTemp', tabId: newId('temp'), def, opened });
       if (!def) focusWithTypeahead(() => slots.current.focusAddLens());
     },
     [dispatch, slots],

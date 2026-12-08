@@ -122,7 +122,7 @@ export function HeaderCell({
           gap: 0.75,
           px: 1.5,
           fontSize: 12,
-          fontWeight: 700,
+          fontWeight: 600,
           color: sorted || grouped ? 'text.primary' : 'text.secondary',
           whiteSpace: 'nowrap',
           cursor: isDragging ? 'grabbing' : 'pointer',

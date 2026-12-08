@@ -3,7 +3,7 @@
 import type { ConsoleMessage, Locator, Page } from '@playwright/test';
 
 import { expect, hubApi, test } from './fixtures/test';
-import { type ExplorerSeed, openExplorer, seedExplorer, viewsNamed } from './fixtures/view-explorer-seed';
+import { type ExplorerSeed, openExplorer, seedExplorer, viewsNamed, viewMenu, withColumnOpen } from './fixtures/view-explorer-seed';
 import { RandomSlugGenerator } from './fixtures/utils/random-slug-generator';
 
 /**
@@ -112,6 +112,7 @@ test.describe('view explorer selection in the Functions panel', () => {
   };
 
   test.beforeEach(async ({ page }) => {
+    await withColumnOpen(page);
     problems = [];
     names = [];
     page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
@@ -351,12 +352,11 @@ test.describe('view explorer selection in the Functions panel', () => {
     const functions = bar(page).getByTestId('vx-selection-functions');
     const save = page.getByTestId('vx-save-button-wrap').getByRole('button');
 
-    // Wide, with no panel: the full labels, and the pickers stand aside for the selection.
+    // Wide, with no panel: the full labels, and the View menu stands aside for the selection.
     await expect(count(page)).toHaveText('2 of 2 selected');
     await expect(compare.getByText('Compare', { exact: true })).toBeVisible();
     await expect(functions.getByText('Functions', { exact: true })).toBeVisible();
-    await expect(page.getByTestId('vx-layout-table')).toHaveCount(0);
-    await expect(page.getByTestId('vx-entity')).toHaveCount(0);
+    await expect(viewMenu(page)).toHaveCount(0);
     await expect(page.getByTestId('vx-count')).toHaveCount(0);
     for (const el of [clear, compare, functions, save]) await insideToolbar(page, el);
 
@@ -373,11 +373,11 @@ test.describe('view explorer selection in the Functions panel', () => {
     // One row, as high as with nothing picked: the table under it does not move.
     expect(await toolbarHeight()).toBe(plainHeight);
 
-    // With no selection, the pickers and the row count come back, smaller.
+    // With no selection, the View menu and the row count come back, smaller.
     await clear.click();
     await expect(bar(page)).toHaveCount(0);
-    await insideToolbar(page, page.getByTestId('vx-layout-board'));
-    await expect(page.getByTestId('vx-layout-board')).toHaveAccessibleName('Board');
+    await insideToolbar(page, viewMenu(page));
+    await expect(viewMenu(page)).toHaveAccessibleName(/^View: Table/);
     await insideToolbar(page, page.getByTestId('vx-count'));
     await expect(page.getByTestId('vx-count')).toHaveAttribute('title', /^2 of \d+ units$/);
     await insideToolbar(page, save);

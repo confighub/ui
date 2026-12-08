@@ -11,7 +11,14 @@ import {
   foldQuiet,
   quietKey,
 } from '../src/pages/x/view-explorer/model/grouping';
-import { diffViewDefs } from '../src/pages/x/view-explorer/model/view-codec';
+import type { ViewDef } from '../src/pages/x/view-explorer/model/types';
+import {
+  decodeDraftParam,
+  diffViewDefs,
+  encodeDraftParam,
+  foldsQuiet,
+  viewDefsEqual,
+} from '../src/pages/x/view-explorer/model/view-codec';
 import { referencedFields } from '../src/pages/x/view-explorer/queries/useUniverseRows';
 
 interface Row {
@@ -62,15 +69,28 @@ test.describe('folding the up-to-date Variants', () => {
     expect(items.find((i) => i.type === 'quiet')).toMatchObject({ key: quietKey('') });
   });
 
-  test('the toggle is part of the view: the change list names it', () => {
+  test('a Spaces view folds unless it turns folding off; the change list names the toggle', () => {
     const base = defaultViewDef('Space');
-    expect(diffViewDefs(base, { ...base, foldQuiet: true })).toEqual(['Folds the up-to-date Variants']);
-    expect(diffViewDefs({ ...base, foldQuiet: true }, base)).toEqual(['Shows every Variant']);
+    expect(foldsQuiet(base)).toBe(true);
+    expect(foldsQuiet({ ...base, foldQuiet: false })).toBe(false);
+    expect(foldsQuiet(defaultViewDef('Unit'))).toBe(false);
+    expect(diffViewDefs(base, { ...base, foldQuiet: false })).toEqual(['Shows every Variant']);
+    expect(diffViewDefs({ ...base, foldQuiet: false }, base)).toEqual(['Folds the up-to-date Variants']);
+  });
+
+  test('a link made when folding was off by default, with foldQuiet true, opens as on with no key', () => {
+    const base = defaultViewDef('Space');
+    const old = decodeDraftParam(encodeDraftParam({ ...base, foldQuiet: true } as unknown as ViewDef));
+    expect(old).not.toBeNull();
+    expect(old && 'foldQuiet' in old).toBe(false);
+    expect(old && viewDefsEqual(old, base)).toBe(true);
+    const off = decodeDraftParam(encodeDraftParam({ ...base, foldQuiet: false }));
+    expect(off?.foldQuiet).toBe(false);
   });
 
   test('folding reads the status, so the Space list asks for the counts even with no Status column', () => {
     const view = { ...defaultViewDef('Space'), columns: [{ name: 'Slug' }] };
-    expect(referencedFields(view)).not.toContain('Status');
-    expect(referencedFields({ ...view, foldQuiet: true })).toContain('Status');
+    expect(referencedFields({ ...view, foldQuiet: false })).not.toContain('Status');
+    expect(referencedFields(view)).toContain('Status');
   });
 });

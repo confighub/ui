@@ -9,12 +9,7 @@ import { matchesWordPrefixes } from '../src/pages/x/view-explorer/switcher/match
 import { expect, test } from './fixtures/test';
 import { hubApi } from './fixtures/test';
 import { RandomSlugGenerator } from './fixtures/utils/random-slug-generator';
-import {
-  type ExplorerSeed,
-  openExplorer,
-  seedExplorer,
-  viewsNamed,
-} from './fixtures/view-explorer-seed';
+import { type ExplorerSeed, openExplorer, seedExplorer, viewsNamed, withColumnOpen } from './fixtures/view-explorer-seed';
 
 /**
  * Peeks (a slice of the view in a card: deeper and Back, Add as filter, Pin as
@@ -90,6 +85,7 @@ test.describe('view explorer peeks, switcher and shortcuts', () => {
   let problems: string[];
 
   test.beforeEach(async ({ page }) => {
+    await withColumnOpen(page);
     problems = [];
     page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
     page.on('console', (m: ConsoleMessage) => {

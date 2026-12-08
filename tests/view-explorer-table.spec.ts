@@ -4,7 +4,19 @@ import type { ConsoleMessage, Page, Route } from '@playwright/test';
 
 import { COLUMN_WIDTHS_ANNOTATION } from '../src/pages/x/view-explorer/model/annotations';
 import { expect, hubApi, test } from './fixtures/test';
-import { type ExplorerSeed, readView, seedExplorer, viewsNamed, openExplorer, LONG_TASK_BUDGET_MS } from './fixtures/view-explorer-seed';
+import {
+  type ExplorerSeed,
+  readView,
+  seedExplorer,
+  viewsNamed,
+  openExplorer,
+  LONG_TASK_BUDGET_MS,
+  chooseLayout,
+  chooseRows,
+  viewMenu,
+  withColumnOpen,
+  showEveryVariant,
+} from './fixtures/view-explorer-seed';
 import { RandomSlugGenerator } from './fixtures/utils/random-slug-generator';
 
 /**
@@ -274,8 +286,8 @@ test.describe('view explorer table', () => {
     await expect(row).toHaveAttribute('data-picked', 'false');
 
     // A Spaces table picks its rows the same way (to compare them), and ⌘/Ctrl+Enter opens the Space's page.
-    await page.getByTestId('vx-entity').click();
-    await page.getByRole('menuitem', { name: 'Spaces' }).click();
+    await chooseRows(page, 'Space');
+    await showEveryVariant(page);
     const spaceRow = rows(page).first();
     await expect(spaceRow).toBeVisible();
     const spaceHref = await spaceRow.getByRole('link').first().getAttribute('href');
@@ -307,8 +319,7 @@ test.describe('view explorer table', () => {
     await expect(tabNamed(page, name)).not.toHaveAttribute('data-dirty', 'true');
     await expect(drawer).toBeVisible();
 
-    await page.getByTestId('vx-entity').click();
-    await page.getByRole('menuitem', { name: 'Spaces' }).click();
+    await chooseRows(page, 'Space');
     await expect(drawer).toBeHidden();
   });
 
@@ -401,8 +412,7 @@ test.describe('view explorer table', () => {
 
   test('a Spaces view leaves out a Component column no Space fills', async ({ page }) => {
     await openExplorer(page, `/x/view-explorer?view=${viewId}`);
-    await page.getByTestId('vx-entity').click();
-    await page.getByRole('menuitem', { name: 'Spaces' }).click();
+    await chooseRows(page, 'Space');
     await expect(header(page, 'Slug')).toBeVisible();
     const anyComponent = await hubApi.get('/api/space', { params: { where: 'ComponentID IS NOT NULL', select: 'SpaceID' } });
     const someHaveOne = ((await anyComponent.json()) as unknown[]).length > 0;
@@ -417,9 +427,9 @@ test.describe('view explorer table', () => {
     await expect(fieldList).toBeHidden();
     test.skip(someHaveOne, 'a Space on this server has a Component, so the column is shown');
 
-    // The left-out column is still part of the view: "+" does not offer it again.
+    // The left-out column is still part of the view: "+" offers it once, under This view's columns, to show it.
     await page.getByTestId('vx-add-column').click();
-    await expect(page.getByTestId('vx-add-column-list').getByRole('menuitem', { name: 'Component', exact: true })).toHaveCount(0);
+    await expect(page.getByTestId('vx-add-column-list').getByRole('menuitem', { name: 'Component', exact: true })).toHaveCount(1);
     await page.keyboard.press('Escape');
 
     // Moves are among the columns on screen: Move left passes over the left-out column.
@@ -475,22 +485,25 @@ test.describe('view explorer table', () => {
     await cleanUp(source);
   });
 
-  test('the toolbar switches layout and entity', async ({ page }) => {
+  test('the View menu switches layout and entity', async ({ page }) => {
     await openExplorer(page, `/x/view-explorer?view=${viewId}`);
     await expect(rows(page)).toHaveCount(3);
     await expect(page.getByTestId('vx-count')).toContainText('3 of');
 
-    // The layouts are Table, Board and Matrix; there is no List.
+    // The layouts are Table, Board and Matrix; there is no List. Rows are Units, Spaces or Resources.
+    await viewMenu(page).click();
     await expect(page.getByRole('group', { name: 'Layout' }).getByRole('button')).toHaveText(['Table', 'Board', 'Matrix']);
-    await page.getByTestId('vx-layout-board').click();
+    await expect(page.getByRole('group', { name: 'Rows' }).getByRole('button')).toHaveText(['Units', 'Spaces', 'Resources']);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('vx-view-menu-panel')).toHaveCount(0);
+    await chooseLayout(page, 'board');
     await expect(page.getByTestId('vx-table')).toHaveCount(0);
     await expect(tabNamed(page, name)).toHaveAttribute('data-dirty', 'true');
-    await page.getByTestId('vx-layout-table').click();
+    await chooseLayout(page, 'table');
     await expect(rows(page)).toHaveCount(3);
 
-    await page.getByTestId('vx-entity').click();
-    await page.getByRole('menuitem', { name: 'Spaces' }).click();
-    await expect(page.getByTestId('vx-entity')).toHaveText(/Spaces/);
+    await chooseRows(page, 'Space');
+    await expect(viewMenu(page)).toHaveAccessibleName(/Spaces/);
     await expect(page.getByTestId('vx-count')).toContainText(/spaces?$/);
     expect((await headerOrder(page))[0]).toBe('Slug');
   });
@@ -498,6 +511,7 @@ test.describe('view explorer table', () => {
 
 test.describe('view explorer table at scale', () => {
   test.use({ storageState: 'authentication.json' });
+  test.beforeEach(async ({ page }) => withColumnOpen(page));
 
   /** 5,000 Units in 25 Spaces, served instead of the real Units list. */
   function units(count: number) {

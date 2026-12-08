@@ -18,6 +18,7 @@ import { fieldById, LABEL_PREFIX, SPACE_LABEL_PREFIX, UNIT_LABEL_PREFIX, type En
 import type { EntityKind, ViewDef } from '../model/types';
 import { spaceQueryFields } from './space-query';
 import type { SavedView } from './useViews';
+import { foldsQuiet } from '../model/view-codec';
 
 /**
  * Every row of the view's entity, unfiltered (the "universe"): lens counts
@@ -78,7 +79,7 @@ export function referencedFields(def: ViewDef): string[] {
   names.add(def.matrix.cols);
   for (const l of def.lenses) if (l.kind === 'field') names.add(l.field);
   // Folding the up-to-date Variants reads their status, whether or not a column shows it.
-  if (def.foldQuiet) names.add('Status');
+  if (foldsQuiet(def)) names.add('Status');
   return [...names];
 }
 

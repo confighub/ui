@@ -7,7 +7,7 @@ import type { Lens, ViewDef } from '../src/pages/x/view-explorer/model/types';
 import { encodeDraftParam } from '../src/pages/x/view-explorer/model/view-codec';
 import { confirmArchive, confirmPermanentDelete } from './fixtures/delete-or-archive';
 import { expect, hubApi, newAuthorizedContext, test } from './fixtures/test';
-import { type ExplorerSeed, readView, seedExplorer, viewsNamed, openExplorer, reloadExplorer, expectOverlaysGone } from './fixtures/view-explorer-seed';
+import { type ExplorerSeed, readView, seedExplorer, viewsNamed, openExplorer, reloadExplorer, expectOverlaysGone, chooseLayout, chooseRows, viewMenu } from './fixtures/view-explorer-seed';
 import { RandomSlugGenerator } from './fixtures/utils/random-slug-generator';
 
 /**
@@ -150,6 +150,29 @@ test.describe('view explorer tabs and saving', () => {
     await openExplorer(page, '/x/view-explorer');
     await expect(tabNamed(page, name)).toBeVisible();
     await cleanUp(name);
+  });
+
+  test('a temporary view shows Save only once it differs from how it opened; the View menu saves at any time', async ({ page }) => {
+    await openExplorer(page, `/x/view-explorer?view=new&d=${encodeDraftParam(draftOf([fieldLens('space', 'Space', [seed.spaceSlug])]))}`, /^3 of \d+ units$/);
+    await expect(activeTab(page)).toHaveAttribute('data-tab-kind', 'temp');
+    // As the link opened it: nothing to save, so no Save, Temporary or Close beside the count.
+    await expect(saveActions(page)).toHaveCount(0);
+
+    await chooseLayout(page, 'board');
+    await expect(saveActions(page).getByRole('button', { name: 'Save view…' })).toBeVisible();
+    await expect(saveActions(page).getByRole('button')).toHaveCount(1);
+    // The browser keeps how the tab opened, so a reload still knows the view changed.
+    await reloadExplorer(page);
+    await expect(saveActions(page).getByRole('button', { name: 'Save view…' })).toBeVisible();
+    // Back to how it opened: Save goes again.
+    await chooseLayout(page, 'table');
+    await expect(saveActions(page)).toHaveCount(0);
+
+    await viewMenu(page).click();
+    await page.getByTestId('vx-view-save').click();
+    await expect(page.getByTestId('vx-name-card')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(activeTab(page)).toHaveAttribute('data-tab-kind', 'temp');
   });
 
   test('Save as new makes a view with its own Filter and leaves the source as saved', async ({ page }) => {
@@ -524,8 +547,7 @@ test.describe('view explorer tabs and saving', () => {
     const view = await seed.createView({ name });
     await openExplorer(page, `/x/view-explorer?view=${view.viewId}`);
     await expect(rows(page).first()).toBeVisible();
-    await page.getByTestId('vx-entity').click();
-    await page.getByRole('menuitem', { name: 'Spaces' }).click();
+    await chooseRows(page, 'Space');
     const save = saveActions(page).getByRole('button', { name: 'Save', exact: true });
     await expect(save).toBeDisabled();
     await expect(saveActions(page).getByRole('button', { name: 'Save as new' })).toBeEnabled();
@@ -686,7 +708,7 @@ test.describe('view explorer tabs and saving', () => {
       await expect(page.getByRole('menu')).toHaveCount(0);
       await expectOverlaysGone(page);
     }
-    await page.getByTestId('vx-layout-board').click();
+    await chooseLayout(page, 'board');
     await expect(tabNamed(page, name)).toHaveAttribute('data-dirty', 'true');
     await saveActions(page).getByRole('button', { name: 'Discard' }).click();
     await tabNamed(page, 'All units').click();
@@ -724,7 +746,7 @@ test.describe('view explorer tabs and saving', () => {
     for (const p of [page, second]) {
       await expect(p.getByTestId('vx-row').first()).toBeVisible();
       // A change on All units forks it into a temporary tab.
-      await p.getByTestId('vx-layout-board').click();
+      await chooseLayout(p, 'board');
       await expect(temps(p)).toHaveCount(1);
     }
     const first = await temps(page).getAttribute('data-tab-id');

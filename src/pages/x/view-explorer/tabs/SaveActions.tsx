@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 import { useState } from 'react';
 
-import CloseIcon from '@mui/icons-material/Close';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import SaveAsOutlinedIcon from '@mui/icons-material/SaveAsOutlined';
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
@@ -14,7 +13,7 @@ import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { alpha, keyframes, styled } from '@mui/material/styles';
 
-import { isDirty } from '../model/reducer';
+import { isDirty, tempChanged } from '../model/reducer';
 import { ICON, LABEL, SAVE_COMPACT, iconOnlyBelow } from '../results/compact';
 import { useExplorerContext } from '../state/context';
 import { tabChanges, useActiveTab, useTabActions } from '../state/useExplorer';
@@ -22,10 +21,13 @@ import { ChangesPopover } from './ChangesPopover';
 import { ENTITY_CHANGED_HINT, entityChangedFrom, useSaveFlow } from './useSaveFlow';
 
 /**
- * The one place Save lives: the right end of the results toolbar, under the
- * tab whose italic name and dot it clears. It shows only when there is
- * something to save, and it does not move when the filter column collapses,
- * floats or switches to text. In a toolbar under 760px (`SAVE_COMPACT`,
+ * Save's place in the results toolbar: the right end, under the tab whose
+ * italic name and dot it clears. It shows only when there is something to
+ * save: a saved view with changes, or a temporary view that is different from
+ * how it opened (⌘S and the View menu's Save view… work at any time). A
+ * temporary view shows Save alone: its tab already marks it as temporary and
+ * closes it. It does not move when the filter column collapses, floats or
+ * switches to text. In a toolbar under 760px (`SAVE_COMPACT`,
  * `results/compact.ts`) its buttons show icons only, with their names in
  * tooltips, so the labelled actions never push Save out of sight.
  */
@@ -92,20 +94,18 @@ const modKey =
 
 export function SaveActions() {
   const tab = useActiveTab();
-  const { closeTab, discard } = useTabActions();
+  const { discard } = useTabActions();
   const { busy, save, overwrite, saveAsNew } = useSaveFlow();
   const { namingTabId, conflictTabId, setConflictTabId } = useExplorerContext();
   const [changesAnchor, setChangesAnchor] = useState<HTMLElement | null>(null);
 
   if (tab.kind === 'builtin') return null;
-  const dirty = isDirty(tab);
-  if (tab.kind === 'saved' && !dirty) return null;
+  if (tab.kind === 'saved' && !isDirty(tab)) return null;
+  if (tab.kind === 'temp' && !tempChanged(tab)) return null;
   const changes = tabChanges(tab);
   const temporary = tab.kind === 'temp';
   const entityChanged = !!entityChangedFrom(tab);
-  const label = temporary
-    ? 'Temporary'
-    : `${changes.length} change${changes.length === 1 ? '' : 's'}`;
+  const label = `${changes.length} change${changes.length === 1 ? '' : 's'}`;
 
   if (conflictTabId === tab.id && !temporary) {
     return (
@@ -154,82 +154,68 @@ export function SaveActions() {
   const saveLabel = temporary ? 'Save view…' : 'Save';
   return (
     <Row key={`${tab.id}:${tab.kind}`} data-testid='vx-save-actions'>
-      <Tooltip title={label} disableInteractive>
-        <Button
-          size='small'
-          variant='text'
-          color='inherit'
-          onClick={(e) => setChangesAnchor(e.currentTarget)}
-          aria-label={label}
-          startIcon={
-            <Box sx={{ display: 'inline-flex', px: 0.25 }}>
-              {temporary ? <TempDot /> : <DraftDot />}
-            </Box>
-          }
-          endIcon={temporary ? undefined : <ExpandMoreIcon fontSize='small' />}
-          sx={[
-            {
-              color: 'text.secondary',
-              fontWeight: 600,
-              borderRadius: 999,
-              bgcolor: 'action.hover',
-              '&:hover': { bgcolor: 'action.selected' },
-            },
-            ICON_ONLY,
-            // The dot stands for the label; the button has no other icon.
-            { [SAVE_COMPACT]: { '& .MuiButton-startIcon': { m: 0 } } },
-          ]}
-        >
-          <span className={LABEL}>{label}</span>
-        </Button>
-      </Tooltip>
-      {temporary ? (
-        <Tooltip title='Close' disableInteractive>
-          <Button
-            size='small'
-            variant='text'
-            color='inherit'
-            aria-label='Close'
-            sx={[{ color: 'text.secondary' }, ICON_ONLY]}
-            onClick={() => closeTab(tab.id)}
-          >
-            <CloseIcon className={ICON} sx={ICON_SX} />
-            <span className={LABEL}>Close</span>
-          </Button>
-        </Tooltip>
-      ) : (
-        <Tooltip title='Discard' disableInteractive>
-          <Button
-            size='small'
-            variant='text'
-            color='inherit'
-            aria-label='Discard'
-            sx={[{ color: 'text.secondary' }, ICON_ONLY]}
-            onClick={discard}
-          >
-            <UndoOutlinedIcon className={ICON} sx={ICON_SX} />
-            <span className={LABEL}>Discard</span>
-          </Button>
-        </Tooltip>
-      )}
       {!temporary && (
-        <Tooltip title='Save as new' disableInteractive>
-          {/* A disabled button gets no pointer events; the span carries the tooltip. */}
-          <span>
+        <>
+          <Tooltip title={label} disableInteractive>
             <Button
               size='small'
-              variant='outlined'
+              variant='text'
               color='inherit'
-              aria-label='Save as new'
-              sx={ICON_ONLY}
-              onClick={saveAsNew}
-              disabled={busy}
+              onClick={(e) => setChangesAnchor(e.currentTarget)}
+              aria-label={label}
+              startIcon={
+                <Box sx={{ display: 'inline-flex', px: 0.25 }}>
+                  <DraftDot />
+                </Box>
+              }
+              endIcon={<ExpandMoreIcon fontSize='small' />}
+              sx={[
+                {
+                  color: 'text.secondary',
+                  fontWeight: 600,
+                  borderRadius: 999,
+                  bgcolor: 'action.hover',
+                  '&:hover': { bgcolor: 'action.selected' },
+                },
+                ICON_ONLY,
+                // The dot stands for the label; the button has no other icon.
+                { [SAVE_COMPACT]: { '& .MuiButton-startIcon': { m: 0 } } },
+              ]}
             >
-              <SaveAsOutlinedIcon className={ICON} sx={ICON_SX} />
-              <span className={LABEL}>Save as new</span>
+              <span className={LABEL}>{label}</span>
             </Button>
-          </span>
-        </Tooltip>
+          </Tooltip>
+          <Tooltip title='Discard' disableInteractive>
+            <Button
+              size='small'
+              variant='text'
+              color='inherit'
+              aria-label='Discard'
+              sx={[{ color: 'text.secondary' }, ICON_ONLY]}
+              onClick={discard}
+            >
+              <UndoOutlinedIcon className={ICON} sx={ICON_SX} />
+              <span className={LABEL}>Discard</span>
+            </Button>
+          </Tooltip>
+          <Tooltip title='Save as new' disableInteractive>
+            {/* A disabled button gets no pointer events; the span carries the tooltip. */}
+            <span>
+              <Button
+                size='small'
+                variant='outlined'
+                color='inherit'
+                aria-label='Save as new'
+                sx={ICON_ONLY}
+                onClick={saveAsNew}
+                disabled={busy}
+              >
+                <SaveAsOutlinedIcon className={ICON} sx={ICON_SX} />
+                <span className={LABEL}>Save as new</span>
+              </Button>
+            </span>
+          </Tooltip>
+        </>
       )}
       <Tooltip title={entityChanged ? ENTITY_CHANGED_HINT : `${saveLabel} · ${modKey}S`} disableInteractive>
         <span data-testid='vx-save-button-wrap'>
@@ -247,12 +233,7 @@ export function SaveActions() {
           </Button>
         </span>
       </Tooltip>
-      <ChangesPopover
-        anchor={changesAnchor}
-        onClose={() => setChangesAnchor(null)}
-        changes={changes}
-        temporary={temporary}
-      />
+      <ChangesPopover anchor={changesAnchor} onClose={() => setChangesAnchor(null)} changes={changes} />
     </Row>
   );
 }

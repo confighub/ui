@@ -5,7 +5,7 @@ import type { ConsoleMessage, Page, Route } from '@playwright/test';
 import { LAYOUT_ANNOTATION, MATRIX_AXES_ANNOTATION } from '../src/pages/x/view-explorer/model/annotations';
 import { EMPTY_GROUP_VALUE } from '../src/pages/x/view-explorer/model/grouping';
 import { expect, hubApi, test } from './fixtures/test';
-import { type ExplorerSeed, readView, seedExplorer, viewsNamed, openExplorer } from './fixtures/view-explorer-seed';
+import { type ExplorerSeed, readView, seedExplorer, viewsNamed, openExplorer, chooseLayout, chooseRows } from './fixtures/view-explorer-seed';
 import { RandomSlugGenerator } from './fixtures/utils/random-slug-generator';
 
 /**
@@ -80,7 +80,7 @@ test.describe('view explorer matrix', () => {
     expect(await checkout.getByTestId('vx-matrix-count').allInnerTexts()).toEqual(['1', '1']);
 
     // The same numbers as the table grouped by the same two fields.
-    await page.getByTestId('vx-layout-table').click();
+    await chooseLayout(page, 'table');
     await page.locator('[data-testid="vx-header"][data-column="Labels.app"]').getByRole('button', { name: /column menu$/ }).click();
     await page.getByRole('menuitem', { name: 'Group by app' }).click();
     const groupCount = (value: string) =>
@@ -88,7 +88,7 @@ test.describe('view explorer matrix', () => {
     await expect(groupCount('checkout')).toHaveText('2');
     await expect(groupCount('payments')).toHaveText('1');
     await page.keyboard.press('ControlOrMeta+z');
-    await page.getByTestId('vx-layout-matrix').click();
+    await chooseLayout(page, 'matrix');
 
     await saveButton(page).click();
     await expect(tabNamed(page, name)).not.toHaveAttribute('data-dirty', 'true');
@@ -102,7 +102,7 @@ test.describe('view explorer matrix', () => {
   });
 
   test('swap exchanges the axes, and picking the other axis swaps too', async ({ page }) => {
-    await page.getByTestId('vx-layout-matrix').click();
+    await chooseLayout(page, 'matrix');
     await pickAxis(page, 'rows', 'app');
     await pickAxis(page, 'cols', 'tier');
     await page.getByTestId('vx-matrix-swap').click();
@@ -116,14 +116,14 @@ test.describe('view explorer matrix', () => {
   });
 
   test('the legend lists only the statuses that are present', async ({ page }) => {
-    await page.getByTestId('vx-layout-matrix').click();
+    await chooseLayout(page, 'matrix');
     const legend = page.getByTestId('vx-matrix-legend').locator('[data-status]');
     expect(await legend.evaluateAll((els) => els.map((e) => e.getAttribute('data-status')))).toEqual(['Not targeted']);
     await expect(cells(page).first()).toHaveAttribute('data-tone', 'grey');
   });
 
   test('a cell drills in: two lenses, the table, and Undo puts the matrix back', async ({ page }) => {
-    await page.getByTestId('vx-layout-matrix').click();
+    await chooseLayout(page, 'matrix');
     await pickAxis(page, 'rows', 'app');
     await pickAxis(page, 'cols', 'tier');
     await page.getByRole('button', { name: /^Drill in: app checkout × tier web/ }).click();
@@ -147,7 +147,7 @@ test.describe('view explorer matrix', () => {
   });
 
   test('the drill toast undoes on the tab that drilled, even from another tab', async ({ page }) => {
-    await page.getByTestId('vx-layout-matrix').click();
+    await chooseLayout(page, 'matrix');
     await pickAxis(page, 'rows', 'app');
     await pickAxis(page, 'cols', 'tier');
     await page.getByRole('button', { name: /^Drill in: app checkout × tier web/ }).click();
@@ -170,7 +170,7 @@ test.describe('view explorer matrix', () => {
   });
 
   test('Total sorts rows, then reverses, then goes back; the sort is one step, saved, and kept on reload', async ({ page }) => {
-    await page.getByTestId('vx-layout-matrix').click();
+    await chooseLayout(page, 'matrix');
     await pickAxis(page, 'rows', 'tier');
     await pickAxis(page, 'cols', 'app');
     const rowOrder = () => page.getByTestId('vx-matrix-row').evaluateAll((els) => els.map((e) => e.getAttribute('data-value')));
@@ -214,16 +214,15 @@ test.describe('view explorer matrix', () => {
   });
 
   test('the name of a row is not offered as an axis', async ({ page }) => {
-    await page.getByTestId('vx-layout-matrix').click();
+    await chooseLayout(page, 'matrix');
     await page.getByTestId('vx-matrix-rows').click();
     await expect(page.getByRole('menu', { name: 'Rows' }).getByRole('menuitem', { name: 'Unit', exact: true })).toHaveCount(0);
     await expect(page.getByRole('menu', { name: 'Rows' }).getByRole('menuitem', { name: 'Space', exact: true })).toHaveCount(1);
   });
 
   test('a Spaces matrix sorts its rows by total', async ({ page }) => {
-    await page.getByTestId('vx-layout-matrix').click();
-    await page.getByTestId('vx-entity').click();
-    await page.getByRole('menuitem', { name: 'Spaces' }).click();
+    await chooseLayout(page, 'matrix');
+    await chooseRows(page, 'Space');
     await expect(page.getByTestId('vx-matrix-layout')).toBeVisible();
     await page.getByTestId('vx-matrix-rows-total-sort').click();
     await expect(page.locator('th', { has: page.getByTestId('vx-matrix-rows-total-sort') })).toHaveAttribute('aria-sort', 'descending');
@@ -236,9 +235,8 @@ test.describe('view explorer matrix', () => {
   });
 
   test('Spaces get their own axes', async ({ page }) => {
-    await page.getByTestId('vx-layout-matrix').click();
-    await page.getByTestId('vx-entity').click();
-    await page.getByRole('menuitem', { name: 'Spaces' }).click();
+    await chooseLayout(page, 'matrix');
+    await chooseRows(page, 'Space');
     // A Space's own name would make one column per Space: the default is two labels with few values.
     await expect(page.getByTestId('vx-matrix-rows')).toHaveText('team');
     await expect(page.getByTestId('vx-matrix-cols')).toHaveText('env');
@@ -287,7 +285,7 @@ test.describe('view explorer matrix over a mocked fleet', () => {
     await serve(page, fleet(6));
     await openExplorer(page, '/x/view-explorer');
     await expect(page.getByTestId('vx-count')).toContainText('6 of 6');
-    await page.getByTestId('vx-layout-matrix').click();
+    await chooseLayout(page, 'matrix');
     await expect(page.getByTestId('vx-matrix-rows')).toHaveText('Space');
     await expect(page.getByTestId('vx-matrix-cols')).toHaveText('Target');
 
@@ -298,7 +296,7 @@ test.describe('view explorer matrix over a mocked fleet', () => {
     await expect(page.getByTestId('vx-row')).toContainText('unit-000');
 
     // Unreleased changes "No" is not a filter a lens can write: shown, not offered.
-    await page.getByTestId('vx-layout-matrix').click();
+    await chooseLayout(page, 'matrix');
     await page.getByTestId('vx-matrix-rows').click();
     await page.getByRole('menuitem', { name: 'Unreleased changes', exact: true }).click();
     const blocked = page.locator('[data-testid="vx-matrix-cell"][data-drill="false"]');
@@ -310,7 +308,7 @@ test.describe('view explorer matrix over a mocked fleet', () => {
     await serve(page, fleet(260, true));
     await openExplorer(page, '/x/view-explorer');
     await expect(page.getByTestId('vx-count')).toContainText('260 of 260');
-    await page.getByTestId('vx-layout-matrix').click();
+    await chooseLayout(page, 'matrix');
     await expect(page.getByTestId('vx-matrix-clipped')).toContainText('the first 200 of 260 Space values');
     await expect(page.getByTestId('vx-matrix-row')).toHaveCount(200);
     // Sorted before the cap: Name Z→A shows the last Spaces first (names compare numbers as numbers).
@@ -348,7 +346,7 @@ test.describe('view explorer matrix over a mocked fleet', () => {
       })),
     );
     await openExplorer(page, '/x/view-explorer');
-    await page.getByTestId('vx-layout-matrix').click();
+    await chooseLayout(page, 'matrix');
     const rowOrder = () => page.getByTestId('vx-matrix-row').evaluateAll((els) => els.map((e) => e.getAttribute('data-value')));
     await expect.poll(rowOrder).toEqual(['space-a', 'space-b', 'space-c']);
 
@@ -380,7 +378,7 @@ test.describe('view explorer matrix over a mocked fleet', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await serve(page, fleet(42, false, 7));
     await openExplorer(page, '/x/view-explorer');
-    await page.getByTestId('vx-layout-matrix').click();
+    await chooseLayout(page, 'matrix');
     await expect(page.getByTestId('vx-matrix-col-total')).toHaveCount(8);
     const matrix = page.getByTestId('vx-matrix');
     expect(await matrix.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -390,7 +388,7 @@ test.describe('view explorer matrix over a mocked fleet', () => {
   test('a new axis or a swap starts the matrix at its top-left corner', async ({ page }) => {
     await serve(page, fleet(120, true));
     await openExplorer(page, '/x/view-explorer');
-    await page.getByTestId('vx-layout-matrix').click();
+    await chooseLayout(page, 'matrix');
     const matrix = page.getByTestId('vx-matrix');
     await matrix.evaluate((el) => el.scrollTo({ top: 600 }));
     await expect.poll(() => matrix.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);

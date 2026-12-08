@@ -36,9 +36,12 @@ A row opened in the Table layout folds the table into a **rail** at the left, 30
   (no checkbox) has it last. A Unit is named `space/unit`: the Space is a muted cell of its own, so
   the name cell holds the slug alone. A Resource row also shows its type. Group headers take their
   short form (`GroupHeaderRow compact`): no field name, counts as numbers.
-- **Checkboxes.** In the whole table every Unit and Space row shows its checkbox, an unticked box in
-  the theme's `grey.400` (the theme's own checkbox grey is too light for a table). A group header
-  has one too, which picks the group's rows, or takes them all out (`pickMany` / `unpickMany`).
+- **Checkboxes.** In the whole table every Unit row shows its checkbox, an unticked box in the
+  theme's `grey.400` (the theme's own checkbox grey is too light for a table). A Spaces table shows a
+  row's checkbox, a group header's and the select-all box on hover and focus, and all of them once
+  one is ticked (`quietPicks` in `table/ExplorerTable.tsx`; they are hidden from sight only, so they
+  keep their names). A group header's picks the group's rows, or takes them all out
+  (`pickMany` / `unpickMany`).
 - **Head.** **Table** (`t`) and where the open row is ("12 of 265"). No column header.
 - **Move.** A click on a row, or ↑/↓ and j/k with focus on a rail row, opens the row above or below
   and keeps the focus in the rail; in the panel they work as before.
@@ -89,27 +92,36 @@ them only when its host passes `onCompareSelectionChange`, as the Components pag
   then by name), and under each its Variants as marks, worst first, in the Components view's mark
   styles. It is drawn from each Space's `UpstreamSpaceID`, with the counts of a `summary=true`
   read of the Component's Spaces. A click on a mark, a row's head or the root opens that Variant;
-  ← and → step in map order, from the panel and the rail. **Hide map** (`m`) folds it to one line:
-  the chain down to this Variant, "k of N under <Base>", the steps. The choice is kept in this
-  browser. `m` is the page's Matrix key: with a Variant open it calls the slot `toggleLineageMap`.
+  ← and → step in map order, from the panel and the rail. It starts folded to one line: the chain
+  down to this Variant, "k of N under <Base>", the steps. **Show map** (`m`) shows it whole, and
+  **Hide map** folds it again. The choice is kept in this browser. `m` is the page's Matrix key: with a Variant open it calls the slot `toggleLineageMap`.
 - **The rail's marks** for Spaces are the map's: Gated (a ring), Unreleased changes, Stale, quiet; a
   Space read without its counts has no mark.
 - **The Status column** of a Spaces view (`Status`, `spaceStatusLabel` in `model/fields.ts`) words
   the same counts: Gated, Unreleased changes, Stale or Up to date, and nothing when the counts were
   not read. Its `order` sorts and groups worst first ("Status worst first"). A view that shows it
   asks the Space list for the counts (`summary`), as a count column does. The cell is one chip for
-  the worst condition, in the mark's colour, with "+N" for the others and the Unit counts on hover;
-  Up to date is plain text. It is the second default column of a Spaces view, in place of the
-  Unreleased units and Upgradable units columns, which stay in Add a column (under Units).
+  the worst condition, in the mark's hue, with "+N" for the others and the Unit counts on hover.
+  Up to date shows nothing (status by exception); the word is there for assistive technology only.
+  It is the second default column of a Spaces view, after the name and before Component; the
+  count columns, Units and Updated stay in Add a column.
+- **One Component.** When every row of a Spaces table is a Variant of one Component, the table says
+  the Component nowhere: no Component column (unless the viewer sized it; Add a column › This view's
+  columns brings it back), no Component group row (the rail keeps its header), and each Variant goes
+  by its Variant name, its slug on hover, under a "Variant" head. A pinned field's column shows only
+  while a Variant of its Component does; the filter column still lists the pin.
 - **One palette in a Spaces table.** The Status chips, the group headers' counts ("3 unreleased
   units", in the rail as the rows' square marks) and the count columns use the Components view's
   colours (`componentTheme.variation` for unreleased, `upgrade` for upgradable), as the rail's marks
-  and the lineage map do. Unit and Resource tables keep the explorer's status colours.
-- **Fold up to date** (the toolbar's toggle, a Spaces view in the Table layout) folds each group's
+  and the lineage map do. As text (a Status word, a count), upgradable takes the darker
+  `upgradeInk`, because `upgrade` is under 4.5:1 on white (`SPACE_STATUS_INK` in `table/format.ts`).
+  Unit and Resource tables keep the explorer's status colours.
+- **Fold up to date** (on by default in a Spaces view in the Table layout; a check item in the toolbar's View menu turns it off) folds each group's
   up-to-date Variants into one line after its other rows: "34 up to date" with the quiet mark
   (`table/QuietRow.tsx`); a click opens it, and they follow it. It is part of the view
-  (`ViewDef.foldQuiet`, the annotation `ui.confighub.io/fold-quiet`, a link's draft, the change
-  list), and it makes the Space list ask for the counts, Status column or not. `foldQuiet` in
+  (`ViewDef.foldQuiet: false` when off, the annotation `ui.confighub.io/fold-quiet: 'false'`, a
+  link's draft, the change list; `foldsQuiet` in `model/view-codec.ts`), and it makes the Space list
+  ask for the counts, Status column or not. `foldQuiet` in
   `model/grouping.ts` works on the flattened list, so only the table has folds; a group with fewer
   than two quiet rows keeps them as rows. Open folds are kept per tab for the visit, as folded
   groups are, and a move onto a folded Variant (↑ ↓, a reveal) opens its fold. Folding hides no
@@ -130,7 +142,7 @@ the field by the Component, the Unit's slug, the resource's kind and name, and t
   the Spaces of the pin's Component (one chunked list), their configuration (one bulk read), and the
   field found in each by resource and path (`variantValues.ts`'s `fieldValueInSheet`, as Inspect
   does). Each value is compared with the same field in the Space's upstream (`UpstreamSpaceID`, now
-  read for every Space row): **set here** (bold on grey) or the same. A Variant without the field
+  read for every Space row): **set here** (ink, 600) or the same (grey). A Variant without the field
   says "none"; a Space of another Component shows nothing. Until the reads have answered, cells show
   a placeholder, never "none".
 - **In the Variant's pane.** The pinned fields of the open Variant are at the top of Configuration
@@ -138,7 +150,7 @@ the field by the Component, the Unit's slug, the resource's kind and name, and t
   Summary's Details; in the list each pinned field carries a rust pin (`PinnedMark`, from the sheet
   overlay's `pinned` keys, which `SpecSheet` finds with `isPinned`).
 - **Columns.** In the whole table, after the name (`table/PinColumn.tsx`). The head names the field
-  and, in the whole table, its resource; × unpins; a click opens its menu: how its values spread
+  and, in the whole table, its resource; a click opens its menu: how its values spread
   over the shown Variants of the Component (each value and its count, how many set it here), **Show
   in the config** and **Unpin**. In the rail, the pins that fit beside the name: the rail widens by
   each pin's column while it takes at most half of the results (`pinsThatFit`); a header row names

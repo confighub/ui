@@ -183,7 +183,8 @@ export function viewDefFromSaved(
 
   const layout = annotations[LAYOUT_ANNOTATION];
   if (isLayout(layout)) def.layout = layout;
-  if (entity === 'Space' && annotations[FOLD_QUIET_ANNOTATION] === 'true') def.foldQuiet = true;
+  // Folding is on unless the view turns it off; a view saved when it was off by default and turned on says 'true'.
+  if (entity === 'Space' && annotations[FOLD_QUIET_ANNOTATION] === 'false') def.foldQuiet = false;
   const axes = decodeMatrixAxes(annotations[MATRIX_AXES_ANNOTATION]);
   if (axes) def.matrix = axes;
 
@@ -286,7 +287,7 @@ export function viewDefToSave(
   }
   annotations[MATRIX_AXES_ANNOTATION] = axes;
   annotations[COLUMN_WIDTHS_ANNOTATION] = fitColumnsAnnotation(def.columns);
-  annotations[FOLD_QUIET_ANNOTATION] = def.entity === 'Space' && def.foldQuiet ? 'true' : null;
+  annotations[FOLD_QUIET_ANNOTATION] = def.entity === 'Space' && def.foldQuiet === false ? 'false' : null;
   const pins = def.fieldPins ?? [];
   for (let n = 1; n <= MAX_PINS; n++) {
     const pin = pins[n - 1];
@@ -465,7 +466,10 @@ export function decodeDraftParam(param: string): ViewDef | null {
     isFilter((p as Record<string, unknown>).filter);
   if (v.fieldPins !== undefined && !(Array.isArray(v.fieldPins) && v.fieldPins.length <= MAX_PINS && v.fieldPins.every(isPin))) return null;
   if (v.foldQuiet !== undefined && typeof v.foldQuiet !== 'boolean') return null;
-  return { ...(v as unknown as ViewDef), layout, matrix };
+  const out: ViewDef = { ...(v as unknown as ViewDef), layout, matrix };
+  // On is the default, and has no key: a link made when it was not still opens as it was meant.
+  if (v.foldQuiet === true) delete out.foldQuiet;
+  return out;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -482,6 +486,14 @@ function normalized(def: ViewDef): string {
     groupBy: def.groupBy.map((g) => positionalPinKey(g, pins)),
     ...(def.fieldPins ? { fieldPins: pins.map((p) => ({ ...p, id: '' })) } : {}),
   });
+}
+
+/**
+ * A Spaces view folds each group's up-to-date Variants into one row unless it turns that off
+ * (`foldQuiet: false`). Other views never fold.
+ */
+export function foldsQuiet(def: Pick<ViewDef, 'entity' | 'foldQuiet'>): boolean {
+  return def.entity === 'Space' && def.foldQuiet !== false;
 }
 
 export function viewDefsEqual(a: ViewDef, b: ViewDef): boolean {
@@ -584,8 +596,8 @@ export function diffViewDefs(from: ViewDef, to: ViewDef): string[] {
   if (to.columns.some((c) => widthsBefore.has(c.name) && widthsBefore.get(c.name) !== c.width))
     out.push('Resized columns');
 
-  if (!!from.foldQuiet !== !!to.foldQuiet)
-    out.push(to.foldQuiet ? 'Folds the up-to-date Variants' : 'Shows every Variant');
+  if (foldsQuiet(from) !== foldsQuiet(to))
+    out.push(foldsQuiet(to) ? 'Folds the up-to-date Variants' : 'Shows every Variant');
   if (from.layout !== to.layout) out.push(`Layout: ${to.layout}`);
   else if (
     to.layout === 'matrix' &&

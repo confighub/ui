@@ -32,7 +32,7 @@ function persistedParts(state: ExplorerState, versions: Versions) {
       if (t.pinned) pins.push(t.viewId);
       if (isDirty(t)) drafts[t.viewId] = { work: t.work, base: versions.get(t.viewId), filterBase: versions.get(filterVersionKey(t.viewId)) };
     }
-    if (t.kind === 'temp') temps.push({ id: t.id, name: t.name, work: t.work });
+    if (t.kind === 'temp') temps.push({ id: t.id, name: t.name, work: t.work, ...(t.opened ? { opened: t.opened } : {}) });
   }
   return { pins, temps, drafts };
 }

@@ -64,6 +64,8 @@ interface LensPopoverProps {
   onChange: (lens: Lens) => void;
   onRemove: (lensId: string) => void;
   onClose: () => void;
+  /** Open under the anchor (a toolbar chip), not to the right of it (a lens row in the column). */
+  below?: boolean;
 }
 
 export function LensPopover({
@@ -73,6 +75,7 @@ export function LensPopover({
   onChange,
   onRemove,
   onClose,
+  below = false,
 }: LensPopoverProps) {
   const open = !!anchor && !!lens && lens.kind !== 'custom';
 
@@ -85,8 +88,8 @@ export function LensPopover({
     <Popper
       open
       anchorEl={anchor}
-      placement='right-start'
-      modifiers={[{ name: 'offset', options: { offset: [-6, 10] } }]}
+      placement={below ? 'bottom-start' : 'right-start'}
+      modifiers={[{ name: 'offset', options: { offset: below ? [0, 6] : [-6, 10] } }]}
       sx={{ zIndex: (t) => t.zIndex.modal }}
       {...lensLayerProps}
     >

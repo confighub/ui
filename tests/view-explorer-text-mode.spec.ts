@@ -7,7 +7,7 @@ import type { Lens } from '../src/pages/x/view-explorer/model/types';
 import { encodeDraftParam } from '../src/pages/x/view-explorer/model/view-codec';
 import { expect, hubApi, test } from './fixtures/test';
 import { liveCountsOffText } from '../src/pages/x/view-explorer/model/counts';
-import { type ExplorerSeed, seedExplorer, openExplorer, reloadExplorer } from './fixtures/view-explorer-seed';
+import { type ExplorerSeed, seedExplorer, openExplorer, reloadExplorer, withColumnOpen } from './fixtures/view-explorer-seed';
 
 /**
  * The View Explorer's text mode: the filter as WHERE text in the lens column,
@@ -132,6 +132,7 @@ test.describe('view explorer text mode', () => {
   let where: string;
 
   test.beforeEach(async ({ page }) => {
+    await withColumnOpen(page);
     problems = [];
     allowRefusal = false;
     page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));

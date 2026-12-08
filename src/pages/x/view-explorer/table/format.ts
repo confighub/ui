@@ -67,3 +67,13 @@ export const SPACE_STATUS_COLOR: Record<Exclude<SpaceStatusWord, 'Up to date'>, 
   'Unreleased changes': componentTheme.variation,
   Stale: componentTheme.upgrade,
 };
+
+/**
+ * A Space's worst condition as small text (a Status chip, a count). The same hues as
+ * `SPACE_STATUS_COLOR`, except Stale: its mark purple is 4.34:1 on white, under the 4.5:1 that text
+ * at this size needs, so the words take `upgradeInk` (5.70:1).
+ */
+export const SPACE_STATUS_INK: Record<Exclude<SpaceStatusWord, 'Up to date'>, string> = {
+  ...SPACE_STATUS_COLOR,
+  Stale: componentTheme.upgradeInk,
+};

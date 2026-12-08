@@ -18,6 +18,7 @@ import {
   isBlankTemp,
   isDirty,
   makeForkPrefix,
+  tempChanged,
 } from '../src/pages/x/view-explorer/model/reducer';
 import type { ExplorerState, TabState } from '../src/pages/x/view-explorer/model/types';
 import { diffViewDefs } from '../src/pages/x/view-explorer/model/view-codec';
@@ -193,6 +194,57 @@ test.describe('undo, discard, dirty', () => {
       { type: 'toggleLens', lensId: l.id },
     );
     expect(isDirty(active(s1))).toBe(false);
+  });
+});
+
+test.describe('a temporary tab has something to save once it changed', () => {
+  test('a fork of "All units" is a change at once; undo back to the start is not', () => {
+    const forked = run(initialExplorerState(), { type: 'setLayout', layout: 'board' });
+    expect(active(forked).kind).toBe('temp');
+    expect(tempChanged(active(forked))).toBe(true);
+    expect(tempChanged(active(run(forked, { type: 'undo' })))).toBe(false);
+  });
+
+  test('a new tab opens unchanged; an edit changes it; a tab made from another view can be saved at once', () => {
+    const fresh = run(initialExplorerState(), { type: 'newTemp', tabId: 'temp-a' });
+    expect(tempChanged(active(fresh))).toBe(false);
+    expect(tempChanged(active(run(fresh, { type: 'setLayout', layout: 'matrix' })))).toBe(
+      true,
+    );
+    const source = defaultViewDef('Unit');
+    const slice = { ...source, lenses: [lens({ kind: 'status', status: 'unreleased' })] };
+    const pinned = run(initialExplorerState(), {
+      type: 'newTemp',
+      tabId: 'temp-b',
+      def: slice,
+      opened: source,
+    });
+    expect(tempChanged(active(pinned))).toBe(true);
+  });
+
+  test('a tab with no record of how it opened counts as changed; saved and built-in tabs never do', () => {
+    const kept: TabState = {
+      id: 'temp-old',
+      kind: 'temp',
+      name: '',
+      baseline: null,
+      work: defaultViewDef('Unit'),
+      history: [],
+      pinned: false,
+    };
+    expect(tempChanged(kept)).toBe(true);
+    expect(tempChanged(savedTab())).toBe(false);
+    expect(tempChanged(active(initialExplorerState()))).toBe(false);
+    const saved = run(run(initialExplorerState(), { type: 'newTemp', tabId: 'temp-c' }), {
+      type: 'saved',
+      tabId: 'temp-c',
+      name: 'C',
+      viewId: 'v',
+      filterId: 'f',
+      spaceId: 's',
+    });
+    expect(active(saved).kind).toBe('saved');
+    expect(active(saved).opened).toBeUndefined();
   });
 });
 

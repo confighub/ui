@@ -4,7 +4,7 @@ import type { ConsoleMessage, Page, Route } from '@playwright/test';
 
 import { expect, hubApi, newAuthorizedPage, test } from './fixtures/test';
 import { type PanelSeed, seedPanel } from './fixtures/view-explorer-panel-seed';
-import { LONG_TASK_BUDGET_MS, openExplorer } from './fixtures/view-explorer-seed';
+import { LONG_TASK_BUDGET_MS, openExplorer, chooseLayout, chooseRows, showEveryVariant } from './fixtures/view-explorer-seed';
 
 /**
  * The View explorer's row panel of a Unit: the Summary tab, its verdict for
@@ -163,8 +163,8 @@ test.describe('the row panel of a Unit', () => {
     await expect(unitLine).toContainText('ok');
     await page.keyboard.press('Escape');
 
-    await page.getByTestId('vx-entity').click();
-    await page.getByRole('menuitem', { name: 'Spaces' }).click();
+    await chooseRows(page, 'Space');
+    await showEveryVariant(page);
     // A is a Variant of the seed's Component: its panel is the Components view's pane for it.
     await rows(page).filter({ hasText: seed.spaceA.slug }).first().locator('[data-column="Slug"]').click();
     await expect(panel(page).getByTestId('component-side-pane')).toBeVisible();
@@ -567,7 +567,7 @@ test.describe('the row panel of a Unit', () => {
   });
 
   test('outside the Table layout, Run a Function is off and says why', async ({ page }) => {
-    await page.getByTestId('vx-layout-board').click();
+    await chooseLayout(page, 'board');
     const card = page.getByTestId('vx-board-card').filter({ has: page.getByText('ok', { exact: true }) });
     await card.click({ position: { x: 8, y: 8 } });
     await expect(action(page, 'run-function')).toHaveAttribute('aria-disabled', 'true');

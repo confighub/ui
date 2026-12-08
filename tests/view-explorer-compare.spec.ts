@@ -4,7 +4,7 @@ import type { ConsoleMessage, Page } from '@playwright/test';
 
 import { ApiHelper } from './fixtures/api-helper';
 import { expect, hubApi, test } from './fixtures/test';
-import { type ExplorerSeed, FIRST_LOAD_TIMEOUT, openExplorer, seedExplorer, viewsNamed } from './fixtures/view-explorer-seed';
+import { type ExplorerSeed, FIRST_LOAD_TIMEOUT, openExplorer, seedExplorer, viewsNamed, withColumnOpen } from './fixtures/view-explorer-seed';
 import { applyCpuThrottling } from './fixtures/slow-mode';
 import { RandomSlugGenerator } from './fixtures/utils/random-slug-generator';
 
@@ -93,6 +93,7 @@ test.describe('view explorer compare mode', () => {
   };
 
   test.beforeEach(async ({ page }) => {
+    await withColumnOpen(page);
     problems = [];
     names = [];
     page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));

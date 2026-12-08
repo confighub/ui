@@ -91,7 +91,7 @@ export const QuietRow = memo(function QuietRow({
             }}
           />
           <span>
-            <Box component='b' sx={{ color: 'text.primary', fontWeight: 700 }}>
+            <Box component='b' sx={{ color: 'text.primary', fontWeight: 500 }}>
               {count}
             </Box>{' '}
             up to date

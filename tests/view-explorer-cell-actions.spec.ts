@@ -9,6 +9,7 @@ import {
   openExplorer,
   seedExplorer,
   viewsNamed,
+  withColumnOpen,
 } from './fixtures/view-explorer-seed';
 
 /**
@@ -93,6 +94,7 @@ test.describe('view explorer cell actions', () => {
   let viewId: string;
 
   test.beforeEach(async ({ page }) => {
+    await withColumnOpen(page);
     problems = [];
     page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
     page.on('console', (m: ConsoleMessage) => {
@@ -385,12 +387,15 @@ test.describe('view explorer cell actions', () => {
     expect(lit, 'no header stays highlighted after the drop').toEqual([]);
   });
 
-  test('at 1280 the chip flies to the lens dot on the collapsed rail', async ({ page }) => {
+  test('at 1280 the chip flies to the filter chip in the toolbar while the column is shut', async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await openExplorer(page, `/x/view-explorer?view=${viewId}`);
     await expect(rows(page)).toHaveCount(3);
     await expect(page.getByTestId('vx-lens-rail')).toBeVisible();
-    const dots = await page.getByTestId('vx-rail-dot').count();
+    const chips = page.getByTestId('vx-filter-chip');
+    const before = await chips.count();
     const flights = await recordFlights(page);
 
     await valueIn(page, 'beta', 'Labels.tier').click();
@@ -400,9 +405,9 @@ test.describe('view explorer cell actions', () => {
     await expect.poll(flights).toHaveLength(1);
     const [lensId] = await flights();
     const fly = page.getByTestId('vx-fly-in');
-    await expect(page.getByTestId('vx-rail-dot')).toHaveCount(dots + 1);
+    await expect(chips).toHaveCount(before + 1);
     await expect(
-      page.locator(`[data-testid="vx-rail-dot"][data-lens-id="${lensId}"]`),
+      page.locator(`[data-testid="vx-filter-chip"][data-lens-id="${lensId}"]`),
     ).toBeVisible();
     await expect(fly).toHaveCount(0);
     await expect(rows(page)).toHaveCount(2);

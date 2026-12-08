@@ -11,8 +11,8 @@ import type { FlyInRequest } from '../state/slots';
 
 /**
  * The fly-in: a small chip with the new filter's text travels from the cell
- * that made it to the lens row that now holds it (or to its dot on the
- * collapsed rail), and the lens then pulses once, so the eye follows the
+ * that made it to the lens row that now holds it (or to its chip in the
+ * toolbar while the column is shut), and the lens then pulses once, so the eye follows the
  * change. With reduced motion there is no flight, only the pulse.
  */
 
@@ -31,15 +31,20 @@ interface Flight extends FlyInRequest {
 const visible = (el: Element) =>
   el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
 
-/** Where a lens is on screen now: its row in the open column, else its dot on the rail. */
-function lensTarget(lensId: string): { el: HTMLElement; onRail: boolean } | null {
+/**
+ * Where a lens is on screen now: its row in the open column, else its chip in the toolbar, else
+ * (a lens past the chips) the chips' "+N more". `small` is a target to shrink onto and pulse in size.
+ */
+function lensTarget(lensId: string): { el: HTMLElement; small: boolean } | null {
   const all = Array.from(
     document.querySelectorAll<HTMLElement>(`[data-lens-id="${CSS.escape(lensId)}"]`),
   ).filter(visible);
-  const row = all.find((el) => el.dataset.testid === 'vx-lens');
-  if (row) return { el: row, onRail: false };
-  const dot = all.find((el) => el.dataset.testid === 'vx-rail-dot');
-  return dot ? { el: dot, onRail: true } : null;
+  const row = all.find(
+    (el) => el.dataset.testid === 'vx-lens' || el.dataset.testid === 'vx-filter-chip',
+  );
+  if (row) return { el: row, small: false };
+  const more = document.querySelector<HTMLElement>('[data-testid="vx-filter-chips-more"]');
+  return more && visible(more) ? { el: more, small: true } : null;
 }
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -56,8 +61,8 @@ function FlightChip({ flight, onDone }: { flight: Flight; onDone: (key: number) 
     let cancelled = false;
     let animation: Animation | null = null;
 
-    const pulse = (target: { el: HTMLElement; onRail: boolean }) => {
-      if (target.onRail) {
+    const pulse = (target: { el: HTMLElement; small: boolean }) => {
+      if (target.small) {
         target.el.animate([{ transform: 'scale(1.7)' }, { transform: 'scale(1)' }], {
           duration: PULSE_MS,
           easing: 'ease-out',
@@ -89,9 +94,9 @@ function FlightChip({ flight, onDone }: { flight: Flight; onDone: (key: number) 
         return;
       }
       const to = target.el.getBoundingClientRect();
-      const dx = to.left + (target.onRail ? 0 : 30) - flight.from.left;
-      const dy = to.top + (target.onRail ? 2 : 6) - flight.from.top;
-      const scale = target.onRail ? 0.4 : 0.85;
+      const dx = to.left + (target.small ? 0 : 30) - flight.from.left;
+      const dy = to.top + (target.small ? 2 : 6) - flight.from.top;
+      const scale = target.small ? 0.4 : 0.85;
       chip.style.visibility = 'visible';
       chip.dataset.flying = 'true';
       animation = chip.animate(

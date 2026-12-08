@@ -64,7 +64,7 @@ const valueSx = (value: string) =>
     mx: -0.5,
     borderRadius: 1,
     fontSize: 13.5,
-    fontWeight: 700,
+    fontWeight: 600,
     color: value ? 'text.primary' : 'text.disabled',
     fontStyle: value ? 'normal' : 'italic',
     overflow: 'hidden',
@@ -144,6 +144,7 @@ export const GroupHeaderRow = memo(function GroupHeaderRow({
               ),
             }}
             data-testid={testId('pick')}
+            className='vx-pick'
             sx={{ p: 0.5, color: 'grey.400', '&:hover': { color: 'grey.500' } }}
           />
         </Box>
@@ -213,7 +214,7 @@ export const GroupHeaderRow = memo(function GroupHeaderRow({
             bgcolor: 'grey.200',
             color: 'text.secondary',
             fontSize: '11.5px',
-            fontWeight: 700,
+            fontWeight: 500,
             fontVariantNumeric: 'tabular-nums',
             '&:hover': { bgcolor: 'grey.300', color: 'text.primary' },
             ...focusRing,
@@ -247,7 +248,7 @@ export const GroupHeaderRow = memo(function GroupHeaderRow({
  */
 function CompactCount({ n, tone, mark, label }: { n: number; tone: string; mark?: MarkKind; label: string }) {
   return (
-    <Box component='span' title={label} aria-label={label} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, flexShrink: 0, fontSize: 12, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: 'text.secondary' }}>
+    <Box component='span' title={label} aria-label={label} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, flexShrink: 0, fontSize: 12, fontWeight: 500, fontVariantNumeric: 'tabular-nums', color: 'text.secondary' }}>
       <Box component='span' sx={mark ? { width: 7, height: 7, borderRadius: '2px', ...markStyle(mark) } : { width: 7, height: 7, borderRadius: '50%', bgcolor: tone }} />
       {n}
     </Box>
@@ -255,8 +256,9 @@ function CompactCount({ n, tone, mark, label }: { n: number; tone: string; mark?
 }
 
 /**
- * The colours of a group's counts. A Spaces table uses the Components view's, as its Status chips,
- * the rail's marks and the lineage map do; Units and Resources keep the explorer's status colours.
+ * The colours of a group's counts. A Spaces table uses the Components view's text colours, as its
+ * Status chips do (`SPACE_STATUS_INK`): upgradable counts take `upgradeInk`, not the marks' lighter
+ * purple, which is too faint for small text. Units and Resources keep the explorer's status colours.
  */
-const SPACE_TONES = { unreleased: componentTheme.variation, upgradable: componentTheme.upgrade } as const;
+const SPACE_TONES = { unreleased: componentTheme.variation, upgradable: componentTheme.upgradeInk } as const;
 const ROW_TONES = { unreleased: 'warning.main', upgradable: 'secondary.main' } as const;

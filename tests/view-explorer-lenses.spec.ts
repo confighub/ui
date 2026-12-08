@@ -14,6 +14,7 @@ import {
   openExplorer,
   reloadExplorer,
   seedExplorer,
+  withColumnOpen,
 } from './fixtures/view-explorer-seed';
 
 /**
@@ -82,6 +83,12 @@ const draftUrl = (viewId: string, def: ViewDef) =>
   `/x/view-explorer?view=${viewId}&d=${encodeDraftParam(def)}`;
 const uniqueName = (prefix: string) => `${prefix} ${RandomSlugGenerator.randomSlugName()}`;
 
+/** The filter column starts shut until the viewer opens it: open it, as a viewer who works in it does once. */
+async function openColumn(page: Page): Promise<void> {
+  await page.getByTestId('vx-rail-expand').click();
+  await expect(page.getByTestId('vx-lens-panel')).toBeVisible();
+}
+
 test.describe('view explorer lens column', () => {
   test.use({ storageState: 'authentication.json', viewport: { width: 1440, height: 900 } });
 
@@ -118,6 +125,7 @@ test.describe('view explorer lens column', () => {
   async function openView(page: Page, lenses: Lens[] = [], patch: Partial<ViewDef> = {}) {
     const view = await seed.createView({ name: uniqueName('Lenses') });
     await openExplorer(page, draftUrl(view.viewId, draftOf(seed, lenses, patch)));
+    await openColumn(page);
     await expect(lensRows(page).first()).toBeVisible();
     return view;
   }
@@ -182,6 +190,7 @@ test.describe('view explorer lens column', () => {
       where: `Space.Slug = '${seed.spaceSlug}'`,
     });
     await openExplorer(page, `/x/view-explorer?view=${view.viewId}`);
+    await openColumn(page);
     await expect(rows(page)).toHaveCount(3);
     await addFilter(page).click();
     await addFilter(page).pressSequentially('app:pay');
@@ -456,6 +465,7 @@ test.describe('view explorer lens column', () => {
     await withData(bName, 'spec.replicas > 3');
 
     await openExplorer(page, `/x/view-explorer?view=${a.viewId}`);
+    await openColumn(page);
     await expect(rows(page)).toHaveCount(2);
 
     // B's answer comes late.
@@ -504,6 +514,39 @@ test.describe('view explorer lens column', () => {
       'aria-checked',
       'true',
     );
+  });
+
+  test('starts shut until the viewer opens it; meanwhile chips name the filters and edit them', async ({
+    page,
+  }) => {
+    const view = await seed.createView({ name: uniqueName('Chips') });
+    await openExplorer(
+      page,
+      draftUrl(view.viewId, draftOf(seed, [fieldLens('app', 'Labels.app', ['checkout'])])),
+    );
+    const collapsed = page.getByTestId('vx-lens-column');
+    await expect(collapsed).toHaveAttribute('data-collapsed', 'true');
+    const chips = page.getByTestId('vx-filter-chip');
+    await expect(chips).toHaveCount(2);
+    await expect(chips.nth(1)).toContainText('app');
+
+    // A chip opens its lens's editor under it, and the column stays shut.
+    await chips
+      .nth(1)
+      .getByRole('button', { name: /^Edit the filter/ })
+      .click();
+    await expect(page.getByTestId('vx-lens-popover')).toBeVisible();
+    await expect(collapsed).toHaveAttribute('data-collapsed', 'true');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('vx-lens-popover')).toHaveCount(0);
+
+    // Opened, the column holds the filters and the chips step out; the choice is kept.
+    await page.getByTestId('vx-rail-expand').click();
+    await expect(lensRows(page)).toHaveCount(2);
+    await expect(chips).toHaveCount(0);
+    await reloadExplorer(page);
+    await expect(lensRows(page)).toHaveCount(2);
+    await expect(chips).toHaveCount(0);
   });
 
   test('fold, resize and the keyboard; the choice is kept after a reload', async ({
@@ -580,14 +623,18 @@ test.describe('view explorer lens column below 1360 px', () => {
       draftUrl(view.viewId, draftOf(seed, [fieldLens('app', 'Labels.app', ['checkout'])])),
     );
     await expect(page.getByTestId('vx-lens-rail')).toBeVisible();
-    await expect(page.getByTestId('vx-rail-dot')).toHaveCount(2);
+    const chips = page.getByTestId('vx-filter-chip');
+    await expect(chips).toHaveCount(2);
 
-    // A rail dot toggles its lens without opening the column.
+    // A chip's × removes its lens without opening the column; ⌘Z puts it back.
     await expect(rows(page)).toHaveCount(2);
-    await page.getByTestId('vx-rail-dot').nth(1).click();
+    await chips.nth(1).getByTestId('vx-filter-chip-remove').click();
     await expect(rows(page)).toHaveCount(3);
-    await page.getByTestId('vx-rail-dot').nth(1).click();
+    await expect(chips).toHaveCount(1);
+    await expect(page.getByTestId('vx-lens-column')).toHaveAttribute('data-collapsed', 'true');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect(rows(page)).toHaveCount(2);
+    await expect(chips).toHaveCount(2);
 
     await page.getByTestId('vx-rail-expand').click();
     await expect(page.getByTestId('vx-lens-panel')).toHaveAttribute('data-floating', 'true');
@@ -630,9 +677,13 @@ test.describe('view explorer lens column with 5,000 Units', () => {
     await expect(page.getByTestId('vx-count')).toContainText(expected, {
       timeout: LARGE_FIRST_LOAD_TIMEOUT,
     });
+    await expect(page.getByTestId('vx-lens-panel')).toBeVisible();
   }
 
   test.use({ storageState: 'authentication.json', viewport: { width: 1440, height: 900 } });
+  // The column is open as the page loads, as for a viewer who opened it before: opened by a click
+  // after the load, its first counts over 5,000 Units would land inside the time these tests measure.
+  test.beforeEach(async ({ page }) => withColumnOpen(page));
 
   /** Fake Units for the unfiltered list the page counts over. */
   function fakeUnits(n: number) {

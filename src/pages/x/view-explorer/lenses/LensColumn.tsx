@@ -1,6 +1,6 @@
 // Copyright (C) ConfigHub, Inc.
 // SPDX-License-Identifier: MIT
-import { type MouseEvent, useCallback, useMemo, useRef, useState } from 'react';
+import { type MouseEvent, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
 import { PaneResizeHandle } from '@/components/group-nav';
@@ -63,10 +63,13 @@ import { useLensData } from './useLensData';
  * grouped and how it is sorted, edited in place on live rows.
  *
  * Width: 260 px by default, 240–440 by dragging its right edge (double-click
- * resets), folded to a 36 px rail with `\` or «. Below 1360 px of viewport it
- * starts folded, and when opened it floats over the table, so the table keeps
- * its width; one click outside closes it and still does what the click was
- * for. The width and the folded state are kept per viewer in this browser.
+ * resets), folded to a 36 px rail with `\` or «. It starts folded until the
+ * viewer opens it (», a click on the rail, `\`, `/`, or the View menu): the
+ * toolbar names the filters as chips meanwhile, so the table has the width.
+ * Below 1360 px of viewport, when opened it floats over the table, so the
+ * table keeps its width; one click outside closes it and still does what the
+ * click was for. The width and the folded state are kept per viewer in this
+ * browser.
  *
  * In text mode the filter section becomes the WHERE editor and the column is
  * 360 px wide (the viewer's own width comes back with lenses); switching to
@@ -90,7 +93,7 @@ export function LensColumn() {
   const work = useWork();
   const server = useServerMatchStatus(work);
   useTextModeToggle();
-  const { derived, preview, setPreview, railOpen, pinValues, pinLevels } = useResults();
+  const { derived, preview, setPreview, railOpen, setFilterColumnOpen, pinValues, pinLevels } = useResults();
   // A group level on a pinned field, named by the field.
   const pinGroups = useMemo(() => {
     const out = new Map<string, { name: string; level: GroupLevel<EntityRow> }>();
@@ -147,9 +150,12 @@ export function LensColumn() {
     } else setForcedOpen(false);
   }
 
-  // Wide: folded only when the viewer folded it. Narrow: folded unless opened to float.
-  const collapsed = narrow ? !floatOpen : prefs.collapsed === true && !forcedOpen;
+  // Wide: folded until the viewer opens it, then as they left it. Narrow: folded unless opened to float.
+  const collapsed = narrow ? !floatOpen : (prefs.chosen ? prefs.collapsed === true : true) && !forcedOpen;
   const floating = narrow && floatOpen;
+  // The toolbar's chips stand in for the column while it is shut. A layout effect, so the chips never paint beside an open column.
+  useLayoutEffect(() => setFilterColumnOpen(!collapsed), [collapsed, setFilterColumnOpen]);
+  useLayoutEffect(() => () => setFilterColumnOpen(false), [setFilterColumnOpen]);
   const shownWidth = textMode ? Math.max(width, TEXT_WIDTH) : width;
 
   const savePrefs = useCallback(
@@ -177,6 +183,8 @@ export function LensColumn() {
       if (mediaNarrow) savePrefs({ narrowOpen: !floatOpen });
     } else savePrefs({ collapsed: !collapsed, chosen: true });
   }, [narrow, mediaNarrow, floatOpen, collapsed, savePrefs, setFloatOpen]);
+
+  useRegisterSlot('toggleFilterColumn', toggleCollapsed);
 
   const focusAddLens = useCallback(() => {
     if (!inputRef.current) expand();
@@ -261,6 +269,14 @@ export function LensColumn() {
     [slots],
   );
   const closeEdit = useCallback(() => setEdit(null), []);
+  const openLensEditor = useCallback(
+    ({ lensId, anchorEl }: { lensId: string; anchorEl: HTMLElement }) => {
+      const lens = work.lenses.find((l) => l.id === lensId);
+      if (lens) openLens(lens, anchorEl);
+    },
+    [work.lenses, openLens],
+  );
+  useRegisterSlot('openLensEditor', openLensEditor);
   const removeLens = useCallback(
     (lensId: string) => {
       setEdit((cur) => (cur?.id === lensId ? null : cur));
@@ -270,6 +286,19 @@ export function LensColumn() {
   );
 
   const editing = edit ? work.lenses.find((l) => l.id === edit.id) : undefined;
+
+  // One editor: in the panel while the column is open, and beside the rail (for a toolbar chip) while it is shut.
+  const popover = (
+    <LensPopover
+      anchor={edit?.anchor ?? null}
+      lens={editing}
+      data={data}
+      onChange={(lens) => dispatch({ type: 'updateLens', lens })}
+      onRemove={removeLens}
+      onClose={closeEdit}
+      below={collapsed}
+    />
+  );
 
   const panel = (
     <Box
@@ -569,23 +598,12 @@ export function LensColumn() {
           />
         </Box>
       )}
-      <LensPopover
-        anchor={edit?.anchor ?? null}
-        lens={editing}
-        data={data}
-        onChange={(lens) => dispatch({ type: 'updateLens', lens })}
-        onRemove={removeLens}
-        onClose={closeEdit}
-      />
+      {popover}
     </Box>
   );
 
   const rail = (
     <LensRail
-      entity={work.entity}
-      lenses={work.lenses}
-      result={data.result}
-      total={data.total}
       groupLevels={work.groupBy.length}
       onExpand={() => {
         expand();
@@ -596,7 +614,6 @@ export function LensColumn() {
         expand();
         inputRef.current?.focus();
       }}
-      onEye={onEye}
     />
   );
 
@@ -622,6 +639,7 @@ export function LensColumn() {
       }}
     >
       {collapsed && rail}
+      {collapsed && popover}
       {!collapsed && !floating && panel}
       {floating && (
         <>

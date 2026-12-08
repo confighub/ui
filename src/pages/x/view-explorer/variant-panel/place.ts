@@ -115,12 +115,12 @@ export function revealField(scroller: HTMLElement, field: FieldRef): 'shown' | '
 
 const LINEAGE_KEY = 'confighub:view-explorer:lineage-map';
 
-/** The lineage map is shown whole unless the viewer folded it; the choice is kept in this browser. */
+/** The lineage map is folded to one line until the viewer opens it; the choice is kept in this browser. */
 export function readLineageOpen(): boolean {
   try {
-    return window.localStorage.getItem(LINEAGE_KEY) !== 'folded';
+    return window.localStorage.getItem(LINEAGE_KEY) === 'open';
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -128,6 +128,6 @@ export function writeLineageOpen(open: boolean): void {
   try {
     window.localStorage.setItem(LINEAGE_KEY, open ? 'open' : 'folded');
   } catch {
-    // A browser that keeps nothing shows the map whole next time.
+    // A browser that keeps nothing shows the map folded next time.
   }
 }

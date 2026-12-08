@@ -3,14 +3,12 @@
 import { memo, useState } from 'react';
 
 import type { ExtendedSpaceRead } from '@confighub/rtk-query';
-import CloseIcon from '@mui/icons-material/Close';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import FilterAltIcon from '@mui/icons-material/FilterAlt';
 import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import Divider from '@mui/material/Divider';
-import IconButton from '@mui/material/IconButton';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Skeleton from '@mui/material/Skeleton';
@@ -45,7 +43,8 @@ function why(value: PinValue, variant: string): string {
 
 /**
  * A pinned field's value in one Variant. Set here (it differs from the Variant it takes from) is
- * bold on grey; a Variant without the field says so; a Space of another Component shows nothing.
+ * ink, the same as upstream is grey; a Variant without the field says so; a Space of another
+ * Component shows nothing.
  * While the values are read, a placeholder, never "absent". A click opens that Variant at the field.
  */
 export const PinCell = memo(function PinCell({
@@ -125,8 +124,9 @@ export const PinCell = memo(function PinCell({
         whiteSpace: 'nowrap',
         overflow: 'hidden',
         textOverflow: 'ellipsis',
+        // Set here is ink and heavier; the same as upstream is grey. No box: the colour is the mark.
         ...(override
-          ? { bgcolor: 'grey.200', color: 'text.primary', fontWeight: 700 }
+          ? { color: 'text.primary', fontWeight: 600 }
           : { color: 'text.secondary' }),
       }}
     >
@@ -257,20 +257,6 @@ export function PinHeader({
         )}
         <ExpandMoreIcon sx={{ fontSize: 15, color: 'text.disabled', flexShrink: 0 }} />
       </ButtonBase>
-      <IconButton
-        size='small'
-        aria-label={`Unpin ${pin.label}`}
-        data-testid='vx-pin-unpin'
-        onClick={() => onUnpin(pin)}
-        sx={{
-          p: 0.25,
-          mr: 0.25,
-          color: 'text.disabled',
-          '&:hover': { color: 'text.primary' },
-        }}
-      >
-        <CloseIcon sx={{ fontSize: 14 }} />
-      </IconButton>
       {/* Mounted only while open: an item re-renders the whole table, and under that render React can
           drop the last update of the closing fade, which then leaves the menu's invisible backdrop over
           the page, taking every click. */}
