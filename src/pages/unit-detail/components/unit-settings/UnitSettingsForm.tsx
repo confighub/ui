@@ -1,7 +1,8 @@
 // Copyright (C) ConfigHub, Inc.
 // SPDX-License-Identifier: MIT
-// The settings of one Unit: its name, toolchain, whether it is released, and metadata. The Unit page shows it in
-// its Settings tab and the Unit list in a drawer, so both edit a Unit the same way.
+// The settings of one Unit: its name, whether it is released, and metadata. Its toolchain is shown, not edited:
+// it is fixed when the Unit is created. The Unit page shows it in its Settings tab and the Unit list in a drawer,
+// so both edit a Unit the same way.
 import { type ReactNode, useEffect, useRef } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { Link as RouterLink } from 'react-router-dom';
@@ -17,7 +18,6 @@ import {
   rowsToGates,
   rowsToMap,
 } from '@/components/map-field-editor/map-rows';
-import { DEFAULT_TOOLCHAIN_TYPES } from '@/components/query-builder';
 import { SettingsFormFooter } from '@/components/settings-form-footer/SettingsFormFooter';
 import { SectionCard } from '@/components/styled';
 import { SpaceReleaseTargetField } from '@/components/unit-form';
@@ -32,20 +32,15 @@ import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
-import FormControl from '@mui/material/FormControl';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import Grid from '@mui/material/Grid2';
 import IconButton from '@mui/material/IconButton';
-import InputLabel from '@mui/material/InputLabel';
-import MenuItem from '@mui/material/MenuItem';
-import Select from '@mui/material/Select';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 
 interface UnitFormData {
   Slug: string;
   Unreleasable: boolean;
-  ToolchainType: string;
   Labels: MapRow[];
   Annotations: MapRow[];
   DeleteGates: MapRow[];
@@ -55,7 +50,6 @@ interface UnitFormData {
 const unitFormValues = (unit: UnitRead | undefined): UnitFormData => ({
   Slug: unit?.Slug || '',
   Unreleasable: !!unit?.Unreleasable,
-  ToolchainType: unit?.ToolchainType || '',
   Labels: mapToRows(unit?.Labels),
   Annotations: mapToRows(unit?.Annotations),
   DeleteGates: mapToRows(unit?.DeleteGates),
@@ -132,7 +126,8 @@ export const UnitSettingsForm = ({
         DeleteGates: rowsToGates(data.DeleteGates),
         DestroyGates: rowsToGates(data.DestroyGates),
         Unreleasable: data.Unreleasable,
-        ToolchainType: data.ToolchainType,
+        // Immutable: the stored value restates it.
+        ToolchainType: unit?.ToolchainType ?? '',
       },
       spaceId: unit?.SpaceID ?? '',
       unitId: unit?.UnitID ?? '',
@@ -245,29 +240,7 @@ export const UnitSettingsForm = ({
             />
           </Grid>
           <Grid size={{ xs: 12, md: 6 }}>
-            <Controller
-              name='ToolchainType'
-              control={control}
-              render={({ field }) => (
-                <FormControl fullWidth variant='outlined' size='small'>
-                  <InputLabel id='toolchain-label'>Toolchain Type</InputLabel>
-                  <Select
-                    label='Toolchain Type'
-                    labelId='toolchain-label'
-                    id='toolchain-label-select'
-                    size='small'
-                    {...field}
-                    value={field.value || ''}
-                  >
-                    {DEFAULT_TOOLCHAIN_TYPES.map((toolchain) => (
-                      <MenuItem key={toolchain} value={toolchain}>
-                        {toolchain}
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-              )}
-            />
+            <ReadOnlyField label='Toolchain Type' text={unit?.ToolchainType || ''} />
           </Grid>
           <Grid size={{ xs: 12, md: 6 }}>
             <SpaceReleaseTargetField
