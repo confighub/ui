@@ -91,7 +91,7 @@ export function useBackedEntity(unit: UnitRead | undefined): Lookup {
           data: t?.TriggerID
             ? {
                 name: inSpace(e?.Space?.Slug, t.Slug),
-                href: `/spaces/${t.SpaceID}?tab=1&edit=${t.TriggerID}`,
+                href: `/spaces/${t.SpaceID}?tab=rules&edit=${t.TriggerID}`,
               }
             : undefined,
         };

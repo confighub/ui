@@ -48,7 +48,7 @@ export const SpaceSettingsDrawer = ({ spaceId, onClose }: SpaceSettingsDrawerPro
           extendedSpace={data}
           setServerError={setServerError}
           onSpaceUpdated={handleClose}
-          appliedTriggersTo={`/spaces/${spaceId}?tab=1&triggers=applied`}
+          appliedTriggersTo={`/spaces/${spaceId}?tab=rules&triggers=applied`}
           actions={<FullDetailsLink to={`/spaces/${spaceId}`} />}
         />
       ) : (

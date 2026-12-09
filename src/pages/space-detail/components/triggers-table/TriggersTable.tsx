@@ -194,7 +194,7 @@ export const TriggersTable = ({
         EditLink:
           editInPlace || triggerSpaceID === spaceID
             ? `?edit=${triggerID}`
-            : `/spaces/${triggerSpaceID}?tab=1&edit=${triggerID}`,
+            : `/spaces/${triggerSpaceID}?tab=rules&edit=${triggerID}`,
         Selection: selectionStatusById?.[triggerID],
         FunctionName: trigger?.Trigger?.FunctionName || 'Unknown Function',
         ToolchainType: trigger?.Trigger?.ToolchainType || 'Unknown Type',

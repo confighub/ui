@@ -60,11 +60,12 @@ test.describe('map field editor', () => {
       expect(saved.Labels).toEqual({ Environment: 'prod', Team: 'team-a', Region: 'us-west-2' });
       expect(saved.DeleteGates).toEqual({ keep: true });
 
-      // The Space page shows the same form in its Settings tab.
+      // The Space page shows the same form behind Edit settings on its Settings tab.
       await page.goto(`/spaces?edit=${space.SpaceID}`);
       await drawer.getByTestId('open-full-details-link').click();
       await expect(page).toHaveURL(new RegExp(`/spaces/${space.SpaceID}$`));
-      await page.getByRole('tab', { name: 'Settings' }).click();
+      await page.getByTestId('space-tab-settings').click();
+      await page.getByTestId('space-settings-edit').click();
       const form = page.getByTestId('space-settings-form');
       await expect(form.getByTestId('space-labels-key-1')).toHaveValue('Region', PAGE_LOAD);
       await expect(form.getByTestId('space-delete-gates-key-0')).toHaveValue('keep');

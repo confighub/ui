@@ -420,7 +420,7 @@ export const SpaceSettingsForm = ({
                   label={trigger.Slug}
                   title={`${trigger.FunctionName} on ${trigger.Event}`}
                   component={RouterLink}
-                  to={`/spaces/${trigger.SpaceID}?tab=1&edit=${trigger.TriggerID}`}
+                  to={`/spaces/${trigger.SpaceID}?tab=rules&edit=${trigger.TriggerID}`}
                   clickable
                 />
               ))}

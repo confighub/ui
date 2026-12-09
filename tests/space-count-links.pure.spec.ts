@@ -45,9 +45,9 @@ test('Targets and Links link to their lists filtered to the Space', () => {
   }
 });
 
-test('Triggers links to the Space page Triggers tab, and Applied Triggers to its applied view', () => {
-  expect(countLink('TriggerCountByEventType')).toBe(`/spaces/${SPACE.SpaceID}?tab=1`);
-  expect(spaceTriggersHref(SPACE.SpaceID, 'applied')).toBe(`/spaces/${SPACE.SpaceID}?tab=1&triggers=applied`);
+test('Triggers links to the Space page full Trigger table, and Applied Triggers to its applied view', () => {
+  expect(countLink('TriggerCountByEventType')).toBe(`/spaces/${SPACE.SpaceID}?tab=rules&triggers=space`);
+  expect(spaceTriggersHref(SPACE.SpaceID, 'applied')).toBe(`/spaces/${SPACE.SpaceID}?tab=rules&triggers=applied`);
 });
 
 test('the counts of entities with a list page link to it with the Space slug', () => {

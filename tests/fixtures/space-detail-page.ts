@@ -7,23 +7,27 @@ import { expect } from '@playwright/test';
 import { confirmPermanentDelete } from './delete-or-archive';
 
 export class SpaceDetailPage {
-  private readonly triggersTab: Locator;
+  private readonly rulesTab: Locator;
   private readonly createTriggerButton: Locator;
   private readonly deleteSpaceButton: Locator;
   private readonly saveButton: Locator;
 
   constructor(public readonly page: Page) {
-    this.triggersTab = this.page.getByRole('tab', { name: 'Triggers' });
+    this.rulesTab = this.page.getByTestId('space-tab-rules');
     this.createTriggerButton = this.page.getByTestId('create-trigger-button');
-    this.deleteSpaceButton = this.page.getByRole('button', { name: 'Delete Space' });
+    this.deleteSpaceButton = this.page.getByTestId('space-settings-delete');
     // exact:true so this never also matches buttons whose name merely contains
     // "Save" (e.g. a "Saved Functions" accordion), which would cause a strict-mode
     // violation. (Pre-existing issue: this also fails on main.)
     this.saveButton = this.page.getByRole('button', { name: 'Save', exact: true });
   }
 
+  /** Opens the full Trigger table: the Rules tab, then Manage Triggers, unless it is open already. */
   async clickTriggersTab() {
-    await this.triggersTab.click();
+    await this.rulesTab.click();
+    const manage = this.page.getByTestId('space-rules-manage-triggers');
+    await expect(this.createTriggerButton.or(manage)).toBeVisible();
+    if (await manage.isVisible()) await manage.click();
     await this.createTriggerButton.waitFor({ state: 'visible' });
   }
 
@@ -69,13 +73,17 @@ export class SpaceDetailPage {
     ]);
   }
 
+  /** Delete Space is the last row of the Settings tab. */
   async deleteSpace() {
+    await this.page.getByTestId('space-tab-settings').click();
     await this.deleteSpaceButton.click();
     await confirmPermanentDelete(this.page);
   }
 
+  /** The Settings tab shows the settings to read; Edit settings opens the form. */
   async goToSettingsTab() {
-    await this.page.getByRole('tab', { name: 'Settings' }).click();
+    await this.page.getByTestId('space-tab-settings').click();
+    await this.page.getByTestId('space-settings-edit').click();
     await this.page.getByTestId('space-settings-form').waitFor({ state: 'visible' });
   }
 

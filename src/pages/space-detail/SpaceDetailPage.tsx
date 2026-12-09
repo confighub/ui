@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 import { useCrumbName } from '@/components/trail/TrailProvider';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
 import {
   ActionButton,
@@ -13,24 +13,26 @@ import { DeleteOrArchiveDialog } from '@/components/delete-or-archive/DeleteOrAr
 import { ErrorList } from '@/components/error-list/ErrorList';
 import { Header } from '@/components/header/Header';
 import { IncludeHiddenToggle } from '@/components/hidden-entities/IncludeHiddenToggle';
+import { useLocalStorage } from '@/components/invoker/hooks/useLocalStorage';
 import { bulkDeleteIncludeHidden, useIncludeHidden } from '@/components/hidden-entities/useIncludeHidden';
 import { useQueryBuilder, extractLabelOptions } from '@/components/query-builder';
-import { SettingsTabs } from '@/components/settings-tabs/SettingsTabs';
+import { QueryErrorState } from '@/components/query-error-state/QueryErrorState';
 import { Main } from '@/components/styled';
-import { DetailsContainer, Section } from '@/components/styled/index.tsx';
+import { DetailsContainer } from '@/components/styled/index.tsx';
 import { TriggerSelectionBar } from '@/components/trigger-selection/TriggerSelectionBar';
 import { useTriggerSelection } from '@/components/trigger-selection/useTriggerSelection';
 import { runChunkedBulkWrite } from '@/hooks/chunkedBulkWrite';
 import { useApiErrorMessage } from '@/hooks/useApiErrorMessage';
 import { useAppDispatch } from '@/hooks/useApp';
 import { useEditDrawerUrl } from '@/hooks/useEditDrawerUrl';
-import { useTabWithUrl } from '@/hooks/useTabWithUrl';
 import { AddTriggerDrawer } from '@/pages/space-detail/components/add-trigger-drawer/AddTriggerDrawer';
 import { BulkEditTriggersDrawer } from '@/pages/space-detail/components/bulk-edit-triggers-drawer/BulkEditTriggersDrawer';
+import { ConsoleLoading } from '@/pages/change-orders/components/ConsoleParts';
+import { consoleTokens as T } from '@/pages/change-orders/consoleStyle';
 import { requestTriggerCreation } from '@/state/slices/invokerRequest';
 import { getApiErrorMessage } from '@/utility/error-functions';
 import { sumMap } from '@/utility/object-functions';
-import { SPACE_TRIGGER_VIEW_PARAM, SPACE_TRIGGERS_TAB } from '@/utility/space-summary-counts';
+import { SPACE_TRIGGER_VIEW_PARAM } from '@/utility/space-summary-counts';
 import {
   type SpaceRead,
   type Trigger,
@@ -42,33 +44,50 @@ import {
   useListSpacesQuery,
   usePatchSpaceMutation,
 } from '@confighub/rtk-query';
-import { Direction } from '@/types/enums';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import Tab from '@mui/material/Tab';
+import Tabs from '@mui/material/Tabs';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
-import { styled } from '@mui/material/styles';
-import dayjs from 'dayjs';
-import relativeTime from 'dayjs/plugin/relativeTime';
 
 import { AddUnitModal } from '../add-unit/AddUnitModal';
-import { SpaceDashboard } from './components/space-dashboard/SpaceDashboard';
+import { SpaceChangesTab } from './changes-tab/SpaceChangesTab';
+import { SpaceConfigureTab } from './configure-tab/SpaceConfigureTab';
+import { SpaceReleaseTab } from './release-tab/SpaceReleaseTab';
 import {
   SPACE_SETTINGS_INCLUDE,
   SpaceSettingsForm,
 } from './components/space-settings/SpaceSettingsForm';
 import { CreateTriggerButton } from './components/create-trigger-button/CreateTriggerButton';
 import { TriggersTable } from './components/triggers-table/TriggersTable';
+import { SpaceHeader } from './header/SpaceHeader';
 import { useModalStates } from './hooks/useModalStates';
-
-const TabsContainer = styled('div')`
-  display: flex;
-  flex-direction: row;
-  justify-content: space-between;
-  align-items: center;
-  width: 100%;
-`;
+import { GOVERN_TAB_GROUPS, RULES_TAB_GROUPS } from './model/spaceRules';
+import { UNIT_NEED_PARAM, parseUnitNeed } from './model/unitNeeds';
+import type { UnitNeed } from './model/statusWords';
+import { SpaceRulesTab } from './rules-tab/SpaceRulesTab';
+import { SpaceSettingsView } from './settings-tab/SpaceSettingsView';
+import { TabGroupingToggle } from './TabGroupingToggle';
+import {
+  DEFAULT_TAB_GROUPING,
+  SPACE_TABS,
+  SPACE_TAB_PARAM,
+  type SpaceTab,
+  TAB_GROUPING_STORAGE_KEY,
+  type TabGrouping,
+  type TriggerManageView,
+  isTriggersTab,
+  parseSpaceTab,
+  parseTabGrouping,
+  parseTriggerManageView,
+  tabIn,
+  triggersTabOf,
+  unitsTabOf,
+  withSpaceTab,
+} from './spaceTabs';
+import { SpaceUnitsTab } from './units-tab/SpaceUnitsTab';
 
 export interface ISpaceSettingsUpdateInput {
   Slug: string;
@@ -76,64 +95,81 @@ export interface ISpaceSettingsUpdateInput {
   Annotations?: Record<string, string>;
 }
 
-// Constants
-const TABS = ['Overview', 'Triggers', 'Settings'];
-const DEFAULT_TAB = '0';
-const TRIGGERS_TAB = SPACE_TRIGGERS_TAB;
-const SETTINGS_TAB = 2;
-
-// The Triggers tab lists either the Triggers that reside in the Space or those that apply to its
-// Units, which the Space selects from any Space.
-const TRIGGER_VIEW_PARAM = SPACE_TRIGGER_VIEW_PARAM;
-type TriggerView = 'space' | 'applied';
+/** The Space read: its settings' includes, and its upstream Space, which the header names. */
+const SPACE_INCLUDE = `${SPACE_SETTINGS_INCLUDE},UpstreamSpaceID`;
 
 const andWhere = (base: string, extra: string) => (extra ? `${base} AND ${extra}` : base);
 
+/**
+ * The Space page: what the Space is and whether it needs anyone (the header), then its tabs,
+ * grouped by content or by intent as the reader picks (`spaceTabs.ts`).
+ *
+ * By content: Units lists every Unit, those that need someone first; Changes is its history;
+ * Rules holds its Triggers, Filters, Views and Tags, and behind "Manage Triggers" the full Trigger
+ * table; Settings shows its settings to read, then to edit.
+ *
+ * By intent: Configure lists the Units; Release holds what ships and what shipped; Govern holds
+ * the Triggers, with the same full Trigger table behind "Manage Triggers"; Settings as above.
+ * Only the open tab reads its data.
+ */
 export const SpaceDetailPage = () => {
-  dayjs.extend(relativeTime);
   const { id = '' } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab = parseInt(searchParams.get('tab') || DEFAULT_TAB);
-  const triggerView: TriggerView = searchParams.get(TRIGGER_VIEW_PARAM) === 'applied' ? 'applied' : 'space';
+  const [storedGrouping, setStoredGrouping] = useLocalStorage<TabGrouping>(
+    TAB_GROUPING_STORAGE_KEY,
+    DEFAULT_TAB_GROUPING,
+  );
+  const grouping = parseTabGrouping(storedGrouping);
+  const tab = parseSpaceTab(searchParams, grouping);
+  const manageView: TriggerManageView | undefined = isTriggersTab(tab)
+    ? parseTriggerManageView(searchParams)
+    : undefined;
+  const need = parseUnitNeed(searchParams.get(UNIT_NEED_PARAM));
   const [serverError, setServerError] = useState<Array<string>>([]);
+  const [isEditingSettings, setIsEditingSettings] = useState(false);
   const dispatch = useAppDispatch();
+  const navigate = useNavigate();
 
   const { modalStates, updateModalState } = useModalStates();
-  const { selectedTab, onTabSelected } = useTabWithUrl({ defaultTab: initialTab });
-
-  // State
-  const navigate = useNavigate();
   const [selectedTriggers, setSelectedTriggers] = useState<Array<string>>([]);
   // The selection's include_hidden for a bulk delete, from the selected Triggers the list holds.
   const [selectedTriggersIncludeHidden, setSelectedTriggersIncludeHidden] = useState<string | undefined>();
-
-  // URL-controlled edit drawer state
-  const { editEntityId, isDrawerOpen, closeEditDrawer } = useEditDrawerUrl();
-
-  // Modal States
+  const { editEntityId, isDrawerOpen, openEditDrawer, closeEditDrawer } = useEditDrawerUrl();
   const [isUnitAddOpen, setIsUnitAddOpen] = useState(false);
 
-  // Api
   const [bulkDeleteTrigger] = useBulkDeleteTriggersMutation();
-  const [deleteSpace, { isSuccess: isDeleteSuccess, error: deleteError }] =
-    useDeleteSpaceMutation();
+  const [deleteSpace, { isSuccess: isDeleteSuccess, error: deleteError }] = useDeleteSpaceMutation();
   const [patchSpace, { isLoading: isRefreshingTriggers, error: refreshTriggersError }] =
     usePatchSpaceMutation();
 
-  const { data, isLoading: isSpaceLoading, refetch: refetchSpace } = useGetSpaceQuery({
+  const { data, isLoading: isSpaceLoading, error: spaceError, refetch: refetchSpace } = useGetSpaceQuery({
     spaceId: id,
     summary: true,
-    include: SPACE_SETTINGS_INCLUDE,
+    include: SPACE_INCLUDE,
   });
   const space = data?.Space;
 
   const formatError = (message: string) => setServerError([message]);
 
-  // Error handlers
   useApiErrorMessage(deleteError, isDeleteSuccess, formatError, {
     onSuccess: () => navigate('/spaces'),
     onError: () => updateModalState('isDeleteSpaceModalOpen', false),
   });
+
+  const changeGrouping = (next: TabGrouping) => {
+    setStoredGrouping(next);
+    if (searchParams.has(SPACE_TAB_PARAM)) {
+      setSearchParams(withSpaceTab(searchParams, tabIn(tab, next)), { replace: true });
+    }
+  };
+
+  // The address of this page with another tab open, as a real link.
+  const tabHref = (next: SpaceTab) => `?${withSpaceTab(searchParams, next).toString()}`;
+  const showNeed = (next: UnitNeed) => {
+    const params = withSpaceTab(searchParams, unitsTabOf(grouping));
+    params.set(UNIT_NEED_PARAM, next);
+    setSearchParams(params);
+  };
 
   // Deleted in chunks, as on the page of every Trigger. When any fails the selection stays, so
   // Delete can be tried again.
@@ -153,10 +189,7 @@ export const SpaceDetailPage = () => {
   };
 
   const onSpaceDeleted = (archive: boolean) => {
-    deleteSpace({
-      spaceId: id,
-      archive,
-    });
+    deleteSpace({ spaceId: id, archive });
   };
 
   // The Triggers that reside in the Space, for the edit drawers and the filter's options
@@ -181,11 +214,12 @@ export const SpaceDetailPage = () => {
     lastOwnTriggersKey.current = ownTriggersKey;
   }, [allTriggersData, ownTriggersKey, refetchSpace]);
 
-  // How the Triggers the Space applies compare with those its selector matches now
+  // How the Triggers the Space applies compare with those its selector matches now. Read only for
+  // the full Trigger table, which shows it.
   const triggerSelection = useTriggerSelection({
     selector: space,
     ownSpaceId: id,
-    skip: !space,
+    skip: !space || manageView === undefined,
   });
 
   const refreshTriggers = async () => {
@@ -194,24 +228,23 @@ export const SpaceDetailPage = () => {
     triggerSelection.refetch();
   };
 
-  // Derive trigger to edit from URL param
   const triggerToEdit = useMemo(() => {
     if (!editEntityId) return undefined;
     return allTriggersData?.find((t) => t.Trigger?.TriggerID === editEntityId)?.Trigger;
   }, [editEntityId, allTriggersData]);
 
-  // Extract label options from triggers for the Labels filter dropdown
-  const triggerLabelOptions = useMemo(() => {
-    const triggerEntities = (allTriggersData || []).map((t) => t.Trigger);
-    return extractLabelOptions(triggerEntities);
-  }, [allTriggersData]);
+  const triggerLabelOptions = useMemo(
+    () => extractLabelOptions((allTriggersData || []).map((t) => t.Trigger)),
+    [allTriggersData],
+  );
   const triggerAnnotationOptions = useMemo(
     () => extractLabelOptions((allTriggersData || []).map((t) => ({ Labels: t.Trigger?.Annotations }))),
     [allTriggersData],
   );
 
-  // Applied Triggers may reside in any Space, so the Space filter offers them all.
-  const { data: spacesData = [] } = useListSpacesQuery({});
+  // Applied Triggers may reside in any Space, so the Space filter offers them all. Read only for
+  // the full Trigger table's filter.
+  const { data: spacesData = [] } = useListSpacesQuery({}, { skip: manageView === undefined });
   const spacesForFilter = useMemo(
     () =>
       spacesData
@@ -220,16 +253,14 @@ export const SpaceDetailPage = () => {
     [spacesData],
   );
 
-  // Extract slug options from triggers for the Slug autocomplete
   const triggerSlugOptions = useMemo(
-    () => (allTriggersData || []).map((t) => ({
-      slug: t.Trigger?.Slug || '',
-      spaceName: space?.DisplayName || space?.Slug || '',
-    })).filter((s) => s.slug),
+    () =>
+      (allTriggersData || [])
+        .map((t) => ({ slug: t.Trigger?.Slug || '', spaceName: space?.DisplayName || space?.Slug || '' }))
+        .filter((s) => s.slug),
     [allTriggersData, space?.DisplayName, space?.Slug],
   );
 
-  // Use QueryBuilder hook for trigger filtering
   const { QueryBuilderElement, whereClause: triggerFilter, clearFilters } = useQueryBuilder({
     entityType: 'Trigger',
     spaces: spacesForFilter,
@@ -240,25 +271,19 @@ export const SpaceDetailPage = () => {
   });
 
   const triggerListWhere =
-    triggerView === 'applied'
-      ? andWhere(
-          `TriggerID IN (${triggerSelection.allIds.map((tid) => `'${tid}'`).join(',')})`,
-          triggerFilter,
-        )
+    manageView === 'applied'
+      ? andWhere(`TriggerID IN (${triggerSelection.allIds.map((tid) => `'${tid}'`).join(',')})`, triggerFilter)
       : andWhere(`SpaceID = '${id}'`, triggerFilter);
 
-  const setTriggerView = (view: TriggerView) => {
+  /** Opens the full Trigger table on the Rules or Govern tab, or, with undefined, goes back to that tab's table. */
+  const setManageView = (view: TriggerManageView | undefined) => {
     setSelectedTriggers([]);
     setSelectedTriggersIncludeHidden(undefined);
-    if (view === 'applied') triggerSelection.refetch();
-    const params = new URLSearchParams(searchParams);
-    params.set('tab', String(TRIGGERS_TAB));
-    if (view === 'applied') {
-      params.set(TRIGGER_VIEW_PARAM, 'applied');
-    } else {
-      params.delete(TRIGGER_VIEW_PARAM);
-    }
+    const params = withSpaceTab(searchParams, triggersTabOf(grouping));
+    if (view) params.set(SPACE_TRIGGER_VIEW_PARAM, view);
+    else params.delete(SPACE_TRIGGER_VIEW_PARAM);
     setSearchParams(params);
+    if (view === 'applied') triggerSelection.refetch();
   };
 
   // Triggers are made from the function invoker: a function, its arguments, saved as a Trigger.
@@ -266,59 +291,24 @@ export const SpaceDetailPage = () => {
     dispatch(requestTriggerCreation({ spaceId: id }));
   };
 
-  // Get triggers for bulk editing
-  const triggersToEdit = useMemo(() => {
-    return selectedTriggers
-      .map((triggerId) => {
-        const trigger = allTriggersData?.find((t) => t.Trigger?.TriggerID === triggerId);
-        return trigger?.Trigger;
-      })
-      .filter(Boolean) as TriggerRead[];
-  }, [selectedTriggers, allTriggersData]);
-
-  // Memoized rules
-  const deleteTriggerEnablementRule = useMemo<EnablementRule[]>(
-    () => [
-      createEnablementRule(
-        selectedTriggers.length === 0,
-        'Select at least one trigger to delete.',
-      ),
-    ],
-    [selectedTriggers.length],
+  const triggersToEdit = useMemo(
+    () =>
+      selectedTriggers
+        .map((triggerId) => allTriggersData?.find((t) => t.Trigger?.TriggerID === triggerId)?.Trigger)
+        .filter(Boolean) as TriggerRead[],
+    [selectedTriggers, allTriggersData],
   );
 
+  const deleteTriggerEnablementRule = useMemo<EnablementRule[]>(
+    () => [createEnablementRule(selectedTriggers.length === 0, 'Select at least one trigger to delete.')],
+    [selectedTriggers.length],
+  );
   const editTriggerEnablementRule = useMemo<EnablementRule[]>(
-    () => [
-      createEnablementRule(
-        selectedTriggers.length === 0,
-        'Select at least one trigger to update.',
-      ),
-    ],
+    () => [createEnablementRule(selectedTriggers.length === 0, 'Select at least one trigger to update.')],
     [selectedTriggers.length],
   );
 
   useCrumbName(space?.Slug);
-
-  const headerActions = (
-    <>
-      <Button
-        variant='contained'
-        size='small'
-        onClick={() => updateModalState('isDeleteSpaceModalOpen', true)}
-      >
-        Delete Space
-      </Button>
-    </>
-  );
-
-  const isTriggersTab = selectedTab === TRIGGERS_TAB;
-
-  const createTriggerButton = (
-    <CreateTriggerButton
-      onCreateInInvoker={openInvokerToCreateTrigger}
-      onCreateWithForm={() => updateModalState('isAddTriggerModalOpen', true)}
-    />
-  );
 
   const triggerCountInSpace = allTriggersData?.length ?? sumMap(data?.TriggerCountByEventType);
 
@@ -328,12 +318,19 @@ export const SpaceDetailPage = () => {
     ? [triggerFilterSpaceSlug, data.TriggerFilter.Slug].filter(Boolean).join('/')
     : undefined;
 
-  return (
-    <DetailsContainer>
+  // The full Trigger table keeps its actions in the trail bar, as the Triggers tab had them. The
+  // rest of the page has none: Delete Space is the last row of Settings.
+  const triggerHeader =
+    manageView !== undefined ? (
       <Header
-        addButton={isTriggersTab ? createTriggerButton : undefined}
+        addButton={
+          <CreateTriggerButton
+            onCreateInInvoker={openInvokerToCreateTrigger}
+            onCreateWithForm={() => updateModalState('isAddTriggerModalOpen', true)}
+          />
+        }
         editButton={
-          isTriggersTab && triggerView === 'space' ? (
+          manageView === 'space' ? (
             <ActionButton
               buttonText='Update'
               onButtonClick={() => updateModalState('isBulkEditTriggerModalOpen', true)}
@@ -342,7 +339,7 @@ export const SpaceDetailPage = () => {
           ) : undefined
         }
         deleteButton={
-          isTriggersTab && triggerView === 'space' ? (
+          manageView === 'space' ? (
             <ActionButton
               buttonText='Delete Trigger'
               onButtonClick={() => updateModalState('isTriggerDeleteModalOpen', true)}
@@ -350,110 +347,210 @@ export const SpaceDetailPage = () => {
             />
           ) : undefined
         }
-        actions={headerActions}
-        filters={
-          <TabsContainer>
-            <SettingsTabs
-              tabs={TABS}
-              defaultValue={selectedTab}
-              onTabSelected={onTabSelected}
-            />
-          </TabsContainer>
-        }
       />
-      <Main>
-        <ErrorList errors={serverError} onClose={() => setServerError([])} />
-        <Section $display={selectedTab === 0} $direction={Direction.FadeIn}>
-          {data?.Space && (
-            <SpaceDashboard
-              extendedSpace={data}
-              isLoading={isSpaceLoading}
-              onShowTriggers={() => setTriggerView('space')}
-            />
-          )}
-        </Section>
-        <Section $display={selectedTab === SETTINGS_TAB} $direction={Direction.FadeIn}>
-          {data?.Space && (
-            <Box sx={{ p: 2 }}>
-              <SpaceSettingsForm
-                extendedSpace={data}
-                setServerError={formatError}
-                onSpaceUpdated={() => refetchSpace()}
-                onShowAppliedTriggers={() => setTriggerView('applied')}
-              />
-            </Box>
-          )}
-        </Section>
-        <Section $display={isTriggersTab} $direction={Direction.FadeIn}>
-          {/* Inset to line up with the grid toolbar below */}
-          <Box sx={{ px: 1.5, pt: 1 }}>
-            <ToggleButtonGroup
-              size='small'
-              exclusive
-              color='primary'
-              value={triggerView}
-              onChange={(_, view: TriggerView | null) => view && setTriggerView(view)}
-              sx={{ mb: 1 }}
-            >
-              <ToggleButton value='space' data-testid='triggers-in-space-toggle'>
-                In this Space ({triggerCountInSpace})
-              </ToggleButton>
-              <ToggleButton value='applied' data-testid='triggers-applied-toggle'>
-                Applied to this Space ({triggerSelection.appliedCount})
-              </ToggleButton>
-            </ToggleButtonGroup>
-            {triggerView === 'applied' && (
-              <TriggerSelectionBar
-                entityName='Space'
-                whereTrigger={space?.WhereTrigger}
-                triggerFilterName={triggerFilterName}
-                selection={triggerSelection}
-                onRefresh={refreshTriggers}
-                isRefreshing={isRefreshingTriggers}
-                refreshError={
-                  refreshTriggersError
-                    ? getApiErrorMessage(refreshTriggersError, 'The Triggers could not be refreshed.')
-                    : undefined
-                }
-              />
-            )}
-          </Box>
-          <TriggersTable
-            key={triggerView}
-            spaceID={id}
-            where={triggerListWhere}
-            skip={triggerView === 'applied' && triggerSelection.allIds.length === 0}
-            selectedRows={selectedTriggers}
-            onRowSelected={
-              triggerView === 'space'
-                ? (ids: Array<string>, triggers: Array<Trigger>) => {
-                    setSelectedTriggers(ids);
-                    setSelectedTriggersIncludeHidden(bulkDeleteIncludeHidden(triggers));
-                  }
+    ) : null;
+
+  const fullTriggerTable = (
+    <>
+      <Box sx={{ px: 2, pt: 1.5, display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
+        <Box
+          component={RouterLink}
+          to={tabHref(triggersTabOf(grouping))}
+          onClick={(event: React.MouseEvent) => {
+            event.preventDefault();
+            setManageView(undefined);
+          }}
+          data-testid='back-to-rules'
+          sx={{ fontSize: 12.5, fontWeight: 600, color: 'primary.main', textDecoration: 'none' }}
+        >
+          ‹ {SPACE_TABS[grouping].find((t) => t.id === triggersTabOf(grouping))?.label}
+        </Box>
+        <ToggleButtonGroup
+          size='small'
+          exclusive
+          color='primary'
+          value={manageView}
+          onChange={(_, view: TriggerManageView | null) => view && setManageView(view)}
+        >
+          <ToggleButton value='space' data-testid='triggers-in-space-toggle'>
+            In this Space ({triggerCountInSpace})
+          </ToggleButton>
+          <ToggleButton value='applied' data-testid='triggers-applied-toggle'>
+            Applied to this Space ({triggerSelection.appliedCount})
+          </ToggleButton>
+        </ToggleButtonGroup>
+      </Box>
+      {manageView === 'applied' && (
+        <Box sx={{ px: 1.5, pt: 1 }}>
+          <TriggerSelectionBar
+            entityName='Space'
+            whereTrigger={space?.WhereTrigger}
+            triggerFilterName={triggerFilterName}
+            selection={triggerSelection}
+            onRefresh={refreshTriggers}
+            isRefreshing={isRefreshingTriggers}
+            refreshError={
+              refreshTriggersError
+                ? getApiErrorMessage(refreshTriggersError, 'The Triggers could not be refreshed.')
                 : undefined
             }
-            onAddTrigger={triggerView === 'space' ? openInvokerToCreateTrigger : undefined}
-            isFiltered={!!triggerFilter}
-            onClearFilter={clearFilters}
-            filterElement={QueryBuilderElement}
-            selectionStatusById={triggerView === 'applied' ? triggerSelection.statusById : undefined}
-            persistenceKey={triggerView === 'applied' ? 'applied-triggers-table' : 'triggers-table'}
-            // The applied Triggers are named by ID, which lists hidden ones anyway.
-            includeHidden={triggerView === 'space' ? includeHiddenParam : undefined}
-            customToolbarActions={
-              triggerView === 'space' ? (
-                <IncludeHiddenToggle includeHidden={includeHidden} onChange={setIncludeHidden} entities='triggers' />
-              ) : undefined
-            }
-            emptyState={
-              triggerView === 'applied' ? (
-                <Typography variant='body2' color='text.secondary' sx={{ px: 1.5, py: 1 }}>
-                  No Triggers apply to this Space.
-                </Typography>
-              ) : undefined
-            }
           />
-        </Section>
+        </Box>
+      )}
+      <TriggersTable
+        key={manageView}
+        spaceID={id}
+        where={triggerListWhere}
+        skip={manageView === 'applied' && triggerSelection.allIds.length === 0}
+        selectedRows={selectedTriggers}
+        onRowSelected={
+          manageView === 'space'
+            ? (ids: Array<string>, triggers: Array<Trigger>) => {
+                setSelectedTriggers(ids);
+                setSelectedTriggersIncludeHidden(bulkDeleteIncludeHidden(triggers));
+              }
+            : undefined
+        }
+        onAddTrigger={manageView === 'space' ? openInvokerToCreateTrigger : undefined}
+        isFiltered={!!triggerFilter}
+        onClearFilter={clearFilters}
+        filterElement={QueryBuilderElement}
+        selectionStatusById={manageView === 'applied' ? triggerSelection.statusById : undefined}
+        persistenceKey={manageView === 'applied' ? 'applied-triggers-table' : 'triggers-table'}
+        // The applied Triggers are named by ID, which lists hidden ones anyway.
+        includeHidden={manageView === 'space' ? includeHiddenParam : undefined}
+        customToolbarActions={
+          manageView === 'space' ? (
+            <IncludeHiddenToggle includeHidden={includeHidden} onChange={setIncludeHidden} entities='triggers' />
+          ) : undefined
+        }
+        emptyState={
+          manageView === 'applied' ? (
+            <Typography variant='body2' color='text.secondary' sx={{ px: 1.5, py: 1 }}>
+              No Triggers apply to this Space.
+            </Typography>
+          ) : undefined
+        }
+      />
+    </>
+  );
+
+  const settingsTab = isEditingSettings ? (
+    <Box sx={{ p: 2 }}>
+      <Button size='small' variant='text' onClick={() => setIsEditingSettings(false)} sx={{ mb: 1 }}>
+        ‹ Back to settings
+      </Button>
+      {data && (
+        <SpaceSettingsForm
+          extendedSpace={data}
+          setServerError={formatError}
+          onSpaceUpdated={() => {
+            refetchSpace();
+            setIsEditingSettings(false);
+          }}
+          onShowAppliedTriggers={() => setManageView('applied')}
+        />
+      )}
+    </Box>
+  ) : data ? (
+    <SpaceSettingsView
+      extendedSpace={data}
+      onEdit={() => setIsEditingSettings(true)}
+      onDelete={() => updateModalState('isDeleteSpaceModalOpen', true)}
+    />
+  ) : null;
+
+  return (
+    <DetailsContainer>
+      {triggerHeader}
+      <Main>
+        <ErrorList errors={serverError} onClose={() => setServerError([])} />
+        {isSpaceLoading ? (
+          <ConsoleLoading testId='space-page-loading' />
+        ) : spaceError ? (
+          <QueryErrorState error={spaceError} onRetry={refetchSpace} context='Space' endpoint='GET /space/{space_id}' />
+        ) : data && space ? (
+          <>
+            <SpaceHeader extendedSpace={data} onShowNeed={showNeed} />
+            <Box
+              sx={{
+                position: 'sticky',
+                top: 0,
+                zIndex: 2,
+                display: 'flex',
+                alignItems: 'flex-end',
+                gap: 2,
+                background: T.surface,
+                borderBottom: `1px solid ${T.line}`,
+                px: 2,
+                pr: '28px',
+              }}
+            >
+              <Box component='nav' aria-label='Space' sx={{ flex: 1, minWidth: 0 }}>
+                <Tabs
+                  value={tab}
+                  variant='scrollable'
+                  scrollButtons={false}
+                  sx={{
+                    minHeight: 40,
+                    // The row draws the line, under the toggle too.
+                    borderBottom: 0,
+                    '& .MuiTab-root': { minHeight: 40, px: 1.5 },
+                    // Tab names are read, so not the theme's pale t3.
+                    '& .MuiTab-root:not(.Mui-selected)': { color: 'text.secondary' },
+                  }}
+                >
+                  {SPACE_TABS[grouping].map((t) => (
+                    <Tab
+                      key={t.id}
+                      value={t.id}
+                      label={t.label}
+                      component={RouterLink}
+                      to={tabHref(t.id)}
+                      data-testid={`space-tab-${t.id}`}
+                    />
+                  ))}
+                </Tabs>
+              </Box>
+              <TabGroupingToggle value={grouping} onChange={changeGrouping} />
+            </Box>
+            {tab === 'units' && (
+              <SpaceUnitsTab space={space} need={need} onAddUnit={() => setIsUnitAddOpen(true)} />
+            )}
+            {tab === 'configure' && (
+              <SpaceConfigureTab
+                extendedSpace={data}
+                need={need}
+                onAddUnit={() => setIsUnitAddOpen(true)}
+              />
+            )}
+            {/* Changes is in both groupings. */}
+            {tab === 'changes' && <SpaceChangesTab space={space} />}
+            {tab === 'release' && (
+              <SpaceReleaseTab
+                extendedSpace={data}
+                onEditTrigger={openEditDrawer}
+                onCreateTrigger={openInvokerToCreateTrigger}
+                onManageTriggers={() => setManageView('space')}
+              />
+            )}
+            {isTriggersTab(tab) &&
+              (manageView !== undefined ? (
+                fullTriggerTable
+              ) : (
+                <SpaceRulesTab
+                  key={tab}
+                  extendedSpace={data}
+                  groups={tab === 'govern' ? GOVERN_TAB_GROUPS : RULES_TAB_GROUPS}
+                  label={tab === 'govern' ? 'What governs this Space' : 'Rules of this Space'}
+                  onEditTrigger={openEditDrawer}
+                  onCreateTrigger={openInvokerToCreateTrigger}
+                  onManageTriggers={() => setManageView('space')}
+                />
+              ))}
+            {tab === 'settings' && settingsTab}
+          </>
+        ) : null}
         <AddTriggerDrawer
           key={triggerToEdit?.TriggerID || 'new'}
           isOpen={(isDrawerOpen && !!triggerToEdit) || modalStates.isAddTriggerModalOpen}
@@ -490,14 +587,12 @@ export const SpaceDetailPage = () => {
           open={modalStates.isDeleteSpaceModalOpen}
           onClose={() => updateModalState('isDeleteSpaceModalOpen', false)}
           onConfirm={onSpaceDeleted}
-          description={`Archive or permanently delete ${space?.DisplayName}?`}
+          description={`Archive or permanently delete ${space?.DisplayName || space?.Slug}?`}
           title='Delete Space'
         />
-        <AddUnitModal
-          isOpen={isUnitAddOpen}
-          onClose={() => setIsUnitAddOpen(false)}
-          spaces={[space as SpaceRead]}
-        />
+        {space && (
+          <AddUnitModal isOpen={isUnitAddOpen} onClose={() => setIsUnitAddOpen(false)} spaces={[space as SpaceRead]} />
+        )}
       </Main>
     </DetailsContainer>
   );

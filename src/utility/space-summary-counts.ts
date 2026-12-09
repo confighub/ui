@@ -24,18 +24,22 @@ export interface SpaceSummaryCount {
   listPath?: string;
 }
 
-/** The Space detail page's Triggers tab */
-export const SPACE_TRIGGERS_TAB = 1;
+/** The Space page's tab that holds its Triggers */
+export const SPACE_TRIGGERS_TAB = 'rules';
 
 /**
- * The Space detail page's parameter for which Triggers its Triggers tab lists: by default those
- * that reside in the Space, or, set to `applied`, those that apply to its Units
+ * The Space page's parameter that opens the full Trigger table on its Rules tab: `space` lists the
+ * Triggers that reside in the Space, `applied` those that apply to its Units
  */
 export const SPACE_TRIGGER_VIEW_PARAM = 'triggers';
 
-/** The Space page's Triggers tab, listing the Triggers in the Space or those applied to it */
+/** The Space page's full Trigger table, listing the Triggers in the Space or those applied to it */
 export const spaceTriggersHref = (spaceId: string, view: 'space' | 'applied' = 'space') =>
-  `/spaces/${spaceId}?tab=${SPACE_TRIGGERS_TAB}${view === 'applied' ? `&${SPACE_TRIGGER_VIEW_PARAM}=applied` : ''}`;
+  `/spaces/${spaceId}?tab=${SPACE_TRIGGERS_TAB}&${SPACE_TRIGGER_VIEW_PARAM}=${view}`;
+
+/** The Space page with the edit drawer of one of its Triggers open */
+export const spaceTriggerEditHref = (spaceId: string, triggerId: string) =>
+  `/spaces/${spaceId}?tab=${SPACE_TRIGGERS_TAB}&edit=${triggerId}`;
 
 type SpaceRef = { SpaceID: string; Slug: string };
 

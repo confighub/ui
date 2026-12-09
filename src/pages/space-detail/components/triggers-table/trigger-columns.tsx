@@ -164,7 +164,7 @@ export const createTriggerStaticColumns = () =>
       headerName: 'Space',
       minWidth: 150,
       flex: 1,
-      linkTo: (row) => `/spaces/${row.SpaceID}?tab=1`,
+      linkTo: (row) => `/spaces/${row.SpaceID}?tab=rules`,
       getText: (row) => row.Space,
     },
 

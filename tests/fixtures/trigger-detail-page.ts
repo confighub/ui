@@ -10,12 +10,12 @@ export class TriggerDetailPage {
 
   constructor(public readonly page: Page) {
     this.saveButton = this.page.getByRole('button', { name: 'Update Trigger' });
-    this.triggerTab = this.page.getByRole('tab', { name: 'Triggers' });
+    // The Space page's Rules tab; it keeps the full Trigger table open once Manage Triggers opened it.
+    this.triggerTab = this.page.getByTestId('space-tab-rules');
   }
 
   async goToTriggerDetail(triggerName: string) {
-    // The name links to the edit drawer from the Triggers table. The Overview tab names the
-    // Space's applied Triggers too, so the table's link is the one to click.
+    // The name links to the edit drawer from the full Trigger table.
     await this.page.getByRole('link', { name: triggerName, exact: true }).click();
   }
 
