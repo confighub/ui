@@ -243,7 +243,8 @@ export function IssueTokenDialog({
             <CopyToClipboard text={issued.Token} title='Copy token' />
           </Box>
           <Typography variant='body2' color='text.secondary' sx={{ mt: 2 }}>
-            Use it where a static credential is all a system can hold, such as an Argo CD repository Secret, with the username <code>token</code>.
+            Use it as the registry password, with the username <code>token</code>, where a static credential is all a system can hold, such as an
+            Argo CD repository Secret. The API refuses it.
           </Typography>
         </DialogContent>
         <DialogActions>
@@ -261,8 +262,8 @@ export function IssueTokenDialog({
         <DialogTitle>Issue a token for {slug}</DialogTitle>
         <DialogContent>
           <Typography variant='body2' color='text.secondary' sx={{ mb: 2 }}>
-            A long-lived token is for a system that can hold only a static secret. Anything that can sign an assertion should use a key instead. The
-            token is shown once.
+            A long-lived token is for a system that can hold only a static secret. It works at the OCI registry only; the API refuses it. Anything
+            that can sign an assertion should use a key instead. The token is shown once.
           </Typography>
           <Stack spacing={2}>
             <Controller

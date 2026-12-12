@@ -377,7 +377,6 @@ export const sheetSx: SxProps<Theme> = {
   '& .v.removed': { bgcolor: t.stagedDeleteGround, textDecoration: 'line-through', color: t.fgMuted },
   '& .fedit': { display: 'inline-flex', flexDirection: 'column', gap: '2px', maxWidth: '100%', minWidth: 0 },
   '& .fedit-row': { display: 'inline-flex', alignItems: 'center', gap: '2px', maxWidth: '100%', minWidth: 0 },
-  '& .fedit-prefix': { mr: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 },
   '& .fedit-error': { color: t.danger, fontSize: 11.5, fontFamily: t.fontSans },
   '& .lit': { color: t.fgMuted, fontFamily: t.fontMono, fontSize: 12 },
   '& .ret': { color: tokens.t4, mx: '1px' },

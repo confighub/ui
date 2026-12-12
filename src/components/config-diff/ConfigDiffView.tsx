@@ -4,9 +4,11 @@ import { memo, useMemo, type CSSProperties, type ReactNode } from 'react';
 
 import type { ConfigDiff, ResourceDiff } from '@confighub/rtk-query';
 import Box from '@mui/material/Box';
+import ButtonBase from '@mui/material/ButtonBase';
 import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 
 import { componentTheme } from '@/pages/x/apps/componentTheme';
 import type { DiffTreeNode, KeptValue } from '@/pages/x/apps/diffTree';
@@ -15,6 +17,7 @@ import { useColumnResize } from '@/pages/x/apps/useColumnResize';
 
 import { buildConfigDiffTree, changesNamingTheirElements, resourceDiffLabel, segmentLabel, serverPathLabels } from './configDiffTree';
 import { DiffRowCommentsContext, type DiffComments } from './diffComments';
+import { resourceFoldKey, useDiffFold } from './diffFolds';
 
 /** `TreeDiffSection` reads its rows from the tree it is handed, not from field diffs. */
 const NO_FIELD_DIFFS: { path: string; oldValue: string; newValue: string }[] = [];
@@ -97,9 +100,11 @@ interface ResourceDiffSectionProps {
   prelude?: ReactNode;
   domHooks: TreeDiffDomHooks;
   resourceLabel: (resource: ResourceDiff['Resource']) => string;
+  /** The key this resource folds under (`DiffFoldsContext`), or absent when it does not fold. */
+  foldKey?: string;
 }
 
-const ResourceDiffSection = memo(({ resource, resourceKey, columnStyle, onDividerMouseDown, isDragging, hideContext, kept, comments, highlightPath, prelude, domHooks: baseHooks, resourceLabel }: ResourceDiffSectionProps) => {
+const ResourceDiffSection = memo(({ resource, resourceKey, columnStyle, onDividerMouseDown, isDragging, hideContext, kept, comments, highlightPath, prelude, domHooks: baseHooks, resourceLabel, foldKey }: ResourceDiffSectionProps) => {
   const tree = useMemo(() => {
     const changes = resource.Changes ?? [];
     return buildConfigDiffTree(hideContext ? changesNamingTheirElements(changes) : changes, kept);
@@ -123,29 +128,73 @@ const ResourceDiffSection = memo(({ resource, resourceKey, columnStyle, onDivide
       : undefined;
   const label = resourceLabel(resource.Resource);
   const rowComments = useMemo(() => comments?.forResource(resource.Resource), [comments, resource.Resource]);
+  const fold = useDiffFold(foldKey);
+  // The highlighted row is the reason the reader came here, so its resource never stays folded.
+  const folded = fold !== undefined && fold[0] && target === undefined;
+  const heading = (
+    <>
+      <Typography
+        sx={{ fontFamily: componentTheme.fontMono, fontSize: 12, fontWeight: 600, color: componentTheme.fgDefault }}
+      >
+        {label}
+      </Typography>
+      {added && <Chip label='added' size='small' color='success' variant='outlined' sx={{ height: 18 }} />}
+      {deleted && <Chip label='deleted' size='small' color='error' variant='outlined' sx={{ height: 18 }} />}
+      {renamedFrom && (
+        <Typography sx={{ fontSize: 12, color: componentTheme.fgMuted }}>renamed from {renamedFrom}</Typography>
+      )}
+    </>
+  );
 
   return (
     <DiffRowCommentsContext.Provider value={rowComments}>
-    <Box data-testid='config-diff-resource' sx={{ mb: 2 }}>
+    <Box data-testid='config-diff-resource' sx={{ mb: folded ? 0 : 2 }}>
       {/* A resource that names nothing, changed in place, has nothing to head it. */}
       {(label || added || deleted || renamedFrom) && <Stack
         direction='row'
         spacing={1}
         alignItems='center'
-        sx={{ px: 2, py: 0.75, borderBottom: `1px solid ${componentTheme.borderDefault}` }}
+        sx={{ px: fold === undefined ? 2 : 1, py: 0.75, borderBottom: `1px solid ${componentTheme.borderDefault}` }}
       >
-        <Typography
-          sx={{ fontFamily: componentTheme.fontMono, fontSize: 12, fontWeight: 600, color: componentTheme.fgDefault }}
-        >
-          {label}
-        </Typography>
-        {added && <Chip label='added' size='small' color='success' variant='outlined' sx={{ height: 18 }} />}
-        {deleted && <Chip label='deleted' size='small' color='error' variant='outlined' sx={{ height: 18 }} />}
-        {renamedFrom && (
-          <Typography sx={{ fontSize: 12, color: componentTheme.fgMuted }}>renamed from {renamedFrom}</Typography>
+        {fold === undefined ? (
+          heading
+        ) : (
+          <ButtonBase
+            aria-expanded={!folded}
+            aria-label={`${folded ? 'Expand' : 'Collapse'} ${label || 'resource'}`}
+            onClick={fold[1]}
+            data-testid='config-diff-resource-toggle'
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 1,
+              minWidth: 0,
+              flexWrap: 'wrap',
+              justifyContent: 'flex-start',
+              textAlign: 'left',
+              borderRadius: componentTheme.radiusMd,
+              px: 0.5,
+              '&:hover': { background: componentTheme.bgInset },
+              '&.Mui-focusVisible': { outline: `2px solid ${componentTheme.accent}` },
+            }}
+          >
+            <ChevronRightIcon
+              aria-hidden='true'
+              sx={{
+                fontSize: 16,
+                color: componentTheme.fgSubtle,
+                transform: folded ? 'none' : 'rotate(90deg)',
+                transition: 'transform .15s',
+                '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
+              }}
+            />
+            {heading}
+          </ButtonBase>
         )}
         {rowComments === undefined ? null : <Box sx={{ ml: 'auto !important' }}>{rowComments.renderAdd('')}</Box>}
       </Stack>}
+      {folded ? null : (
+      <>
       {rowComments === undefined ? null : rowComments.renderBelow('')}
       {prelude}
 
@@ -181,6 +230,8 @@ const ResourceDiffSection = memo(({ resource, resourceKey, columnStyle, onDivide
           isDragging={isDragging}
           domHooks={domHooks}
         />
+      )}
+      </>
       )}
     </Box>
     </DiffRowCommentsContext.Provider>
@@ -222,6 +273,11 @@ export interface ConfigDiffViewProps {
   domHooks?: TreeDiffDomHooks;
   /** The heading of each resource, for a page that names resources its own way. */
   resourceLabel?: (resource: ResourceDiff['Resource']) => string;
+  /**
+   * Lets the reader fold each resource away, under this key (a Unit's), where the page
+   * provides `DiffFoldsContext` and the diff has more than one resource.
+   */
+  foldKey?: string;
 }
 
 const NO_KEPT: readonly KeptValue[] = [];
@@ -234,7 +290,7 @@ const NO_KEPT: readonly KeptValue[] = [];
  * renames -- so an element inserted into a list is one added row, and the elements
  * after it are not reported as changed.
  */
-export const ConfigDiffView = ({ diff, columns, hideContext = false, kept = NO_KEPT, comments, highlightPath, resourcePrelude, domHooks = DOM_HOOKS, resourceLabel = resourceDiffLabel }: ConfigDiffViewProps) => {
+export const ConfigDiffView = ({ diff, columns, hideContext = false, kept = NO_KEPT, comments, highlightPath, resourcePrelude, domHooks = DOM_HOOKS, resourceLabel = resourceDiffLabel, foldKey }: ConfigDiffViewProps) => {
   // One set of column widths for every resource, so their columns line up.
   const ownColumns = useColumnResize();
   const { columnStyle, onDividerMouseDown, isDragging } = columns ?? ownColumns;
@@ -280,6 +336,12 @@ export const ConfigDiffView = ({ diff, columns, hideContext = false, kept = NO_K
           prelude={resourcePrelude?.(resource, i)}
           domHooks={domHooks}
           resourceLabel={resourceLabel}
+          foldKey={
+            // A lone resource folds with its Unit; a toggle of its own would repeat the Unit's.
+            foldKey === undefined || resources.length < 2
+              ? undefined
+              : resourceFoldKey(foldKey, `${resource.Resource?.ResourceType ?? ''}/${resource.Resource?.ResourceName ?? ''}`)
+          }
         />
       ))}
     </Box>

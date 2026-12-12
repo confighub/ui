@@ -74,6 +74,22 @@ test('a clean promote reports no failure and names what it wrote', () => {
   expect(summary.reachedSpaceCount).toBe(1);
 });
 
+test('a Space whose only change archives Links counts as written', () => {
+  const summary = summarisePromote({
+    Spaces: [
+      {
+        SpaceID: 'dev-1',
+        SpaceSlug: 'dev',
+        Action: 'Promote',
+        Units: [{ Action: 'Unchanged', Slug: 'app' }],
+        Links: [{ Action: 'Archive', Slug: 'app-to-config', Reason: 'UpstreamLinkDeleted' }],
+      },
+    ],
+  });
+  expect(summary.failures).toEqual([]);
+  expect(summary.writtenSpaceCount).toBe(1);
+});
+
 test('a 207 is told apart from a failure: what landed is named as landed', () => {
   const summary = summarisePromote(
     {

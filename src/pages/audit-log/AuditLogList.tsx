@@ -351,7 +351,8 @@ function BannerOwnEvents() {
         <Box component='b' sx={{ fontWeight: 650 }}>
           You see only your own events.
         </Box>{' '}
-        An Organization admin sees all events.
+        With View on a Space or an entity, you also see its events. An Organization admin sees
+        all events.
       </span>
     </Stack>
   );
@@ -391,7 +392,7 @@ export function AuditLogList() {
     [searchParams, setSearchParams],
   );
 
-  // The server shows anyone but an admin only their own events, so for them the Actor is not a filter.
+  // A viewer who reads no one else's events sees only their own, so for them the Actor is not a filter.
   const effectiveFilters = useMemo(
     () => (readsAll ? filters : { ...filters, actorId: '', onBehalfOf: false }),
     [filters, readsAll],

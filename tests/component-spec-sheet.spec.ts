@@ -461,11 +461,17 @@ test.describe('Component side pane: spec sheet', () => {
     // A staged value is a 22px chip.
     expect((await value.boundingBox())?.height).toBe(22);
 
-    // The image editor holds the whole reference: the repository grey in the box, the tag typed.
+    // The image editor holds the whole reference, editable, with its image tag selected.
     await sheet.getByTestId('field-value-container-gateway-image').click();
-    const editor = sheet.getByTestId('field-editor');
-    await expect(editor.locator('.fedit-prefix')).toHaveText('ghcr.io/openclaw/openclaw:');
-    await expect(sheet.getByTestId('field-editor-input')).toHaveValue('slim');
+    const imageInput = sheet.getByTestId('field-editor-input');
+    await expect(imageInput).toHaveValue('ghcr.io/openclaw/openclaw:slim');
+    expect(
+      await imageInput.evaluate((el: HTMLInputElement) => el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0)),
+    ).toBe('slim');
+    await imageInput.fill('registry.example.com/openclaw/openclaw:slim');
+    await expect(sheet.getByTestId('field-editor-error')).toHaveCount(0);
+    await imageInput.fill('ghcr.io/openclaw/openclaw:bad tag');
+    await expect(sheet.getByTestId('field-editor-error')).toHaveText('Not an image reference');
     await sheet.getByTestId('field-editor-cancel').click();
     await expect(page.getByTestId('component-upgrade-button')).toHaveText('Update 1');
 

@@ -7,6 +7,7 @@
 
 import { slugify } from '@/components/query-builder/ViewTabs';
 
+import { secretHoldsValues } from './secretHoldsValues';
 import type { CreateComponentInput } from './useCreateComponentMutation';
 
 export type Granularity = CreateComponentInput['granularity'];
@@ -142,8 +143,8 @@ export interface PlannedUnit {
 export interface UnitPlan {
   units: PlannedUnit[];
   /** "Kind/namespace/name" identifiers of Secret resources dropped rather
-   * than authored as Units — Secrets are never uploaded, mirroring the
-   * server's old behavior even though nothing server-side enforces it now. */
+   * than authored as Units — a Secret with values is never uploaded, as the
+   * server's upload skips it ({@link secretHoldsValues}). */
   skippedSecrets: string[];
 }
 
@@ -192,7 +193,7 @@ function fileStemSlug(path: string, baseSlug: string): string {
 export function buildUnitPlan(docs: PlannableDoc[], gran: Granularity, baseSlug: string): UnitPlan {
   const skippedSecrets: string[] = [];
   const authorable = docs.filter((d) => {
-    if (d.kind === 'Secret') {
+    if (secretHoldsValues(d.kind, d.yaml)) {
       skippedSecrets.push(skippedSecretID(d));
       return false;
     }

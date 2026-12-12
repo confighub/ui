@@ -2664,8 +2664,8 @@ function SuccessReceipt({
 }
 
 // ============================================================================
-// SKIPPED-SECRETS NOTE — the server drops Secret resources (never authors them
-// as Units); surface them so the user knows to author Secrets separately.
+// SKIPPED-SECRETS NOTE — Secrets with values in `data` or `stringData` are never
+// authored as Units; surface them so the user knows to author them separately.
 // ============================================================================
 
 function SkippedSecretsNote({ skippedSecrets }: { skippedSecrets: string[] }) {
@@ -2673,7 +2673,7 @@ function SkippedSecretsNote({ skippedSecrets }: { skippedSecrets: string[] }) {
   return (
     <Box sx={{ fontSize: 12 }}>
       <Typography sx={{ fontSize: 12, fontWeight: 600 }}>
-        {n} Secret{n === 1 ? ' was' : 's were'} skipped — author Secrets separately.
+        {n} Secret{n === 1 ? ' with values was' : 's with values were'} skipped — author them separately.
       </Typography>
       <Box component='ul' sx={{ m: 0, mt: 0.5, pl: 2 }}>
         {skippedSecrets.map((s) => (

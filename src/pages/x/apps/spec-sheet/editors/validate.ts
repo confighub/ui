@@ -43,16 +43,17 @@ export function editorKindOf(path: string, value: unknown): EditorKind {
 }
 
 const QUANTITY = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+|Ki|Mi|Gi|Ti|Pi|Ei|n|u|m|k|M|G|T|P|E)?$/;
-const IMAGE_TAG = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
-const DIGEST = /^[A-Za-z][A-Za-z0-9]*([-_+.][A-Za-z][A-Za-z0-9]*)*:[0-9a-fA-F]{32,}$/;
+// A full image reference: an optional registry host, the repository path, then an optional image
+// tag and an optional digest.
+const IMAGE_PATH_PART = '[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*';
+const IMAGE_REF = new RegExp(
+  `^(?:[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*(?::\\d+)?/)?${IMAGE_PATH_PART}(?:/${IMAGE_PATH_PART})*` +
+    '(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?' +
+    '(?:@[A-Za-z][A-Za-z0-9]*(?:[-_+.][A-Za-z][A-Za-z0-9]*)*:[0-9a-fA-F]{32,})?$',
+);
 
-/**
- * The short error of an invalid value, or undefined when it is valid. For an image,
- * `imagePrefix` is the part the editor keeps (`imagePrefixOf`): what is typed must fit the
- * separator it ends with, a digest after `@` and an image tag after `:`, or the reference the
- * editor joins is broken (`nginx@1.25.3`).
- */
-export function validateValue(kind: EditorKind, text: string, imagePrefix?: string): string | undefined {
+/** The short error of an invalid value, or undefined when it is valid. */
+export function validateValue(kind: EditorKind, text: string): string | undefined {
   switch (kind) {
     case 'quantity':
       return QUANTITY.test(text.trim()) ? undefined : 'Not a quantity: try 4Gi';
@@ -61,19 +62,16 @@ export function validateValue(kind: EditorKind, text: string, imagePrefix?: stri
     case 'boolean':
       return text === 'true' || text === 'false' ? undefined : 'Not true or false';
     case 'image':
-      if (imagePrefix?.endsWith('@')) return DIGEST.test(text) ? undefined : 'Not a digest';
-      if (imagePrefix !== undefined) return IMAGE_TAG.test(text) ? undefined : 'Not an image tag';
-      return IMAGE_TAG.test(text) || DIGEST.test(text) ? undefined : 'Not an image tag';
+      return IMAGE_REF.test(text) ? undefined : 'Not an image reference';
     default:
       return undefined;
   }
 }
 
-/** The part of an image the editor keeps: everything before the image tag or digest. */
-export function imagePrefixOf(image: string): { prefix: string; tag: string } {
+/** Where an image's tag (or digest) starts and ends, for the editor to select it; null when it has neither. */
+export function imageTagRange(image: string): [number, number] | null {
   const ref = parseImageRef(image);
-  const tail = ref?.digest ? `@${ref.digest}` : ref?.tag ? `:${ref.tag}` : '';
-  if (!tail || !image.endsWith(tail)) return { prefix: `${image}:`, tag: '' };
-  return { prefix: image.slice(0, image.length - tail.length + 1), tag: tail.slice(1) };
+  if (ref?.digest) return [image.length - ref.digest.length, image.length];
+  if (ref?.tag) return [image.length - ref.tag.length, image.length];
+  return null;
 }
-

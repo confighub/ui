@@ -196,8 +196,12 @@ const WRITING_UNIT_ACTIONS: ReadonlySet<string> = new Set([
   'Invoke',
 ]);
 
-/** The only Link action that writes. `Unchanged`, `Skip` and `Orphaned` do not. */
-const WRITING_LINK_ACTION = 'Create';
+/**
+ * The Link actions that write: `Create` copies a Link, and `Archive` archives a copy whose
+ * upstream Link was archived or deleted and takes the guards it set off its Unit. `Unchanged`,
+ * `Skip` and `Orphaned` do not.
+ */
+const WRITING_LINK_ACTIONS: ReadonlySet<string> = new Set(['Create', 'Archive']);
 
 /**
  * One failed item of a promote or release, by the Space it failed in.
@@ -335,7 +339,7 @@ export function summarisePromote(result: PromoteResult | undefined): PromoteSumm
           ...(link.Slug ? { linkSlug: link.Slug } : {}),
           message: link.Error?.Message ?? '',
         });
-      } else if (link.Action === WRITING_LINK_ACTION) wrote = true;
+      } else if (WRITING_LINK_ACTIONS.has(link.Action ?? '')) wrote = true;
     }
 
     // Planned AND landed. A Space whose every write failed took none of the

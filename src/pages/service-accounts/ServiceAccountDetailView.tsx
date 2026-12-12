@@ -275,7 +275,7 @@ export function ServiceAccountDetailView({ serviceAccount, now }: { serviceAccou
       <SectionCard
         title='Tokens'
         testId='service-account-tokens'
-        subtitle='Long-lived tokens for systems that can hold only a static secret. ConfigHub keeps a record of each. Tokens are not stored by ConfigHub.'
+        subtitle='Long-lived tokens for systems that can hold only a static secret. They work at the OCI registry only. ConfigHub keeps a record of each. Tokens are not stored by ConfigHub.'
         action={
           <Box component='button' type='button' onClick={() => setIssuing(true)} sx={controlSx('quiet', true)} data-testid='service-account-issue-token'>
             Issue token

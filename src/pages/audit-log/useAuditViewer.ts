@@ -4,10 +4,11 @@
 /**
  * Whether the viewer reads every AuditEvent of the Organization or only their own.
  *
- * The server sends an Organization admin every event and anyone else only the events they made,
- * and nothing the UI reads names the viewer's Organization role. Two one-event reads tell:
- * an event made by someone else can reach only an admin, and the viewer's own newest event
- * records the role they had then. With neither, the viewer is taken to see only their own.
+ * The server sends an Organization admin every event. Anyone else gets the events they made and
+ * the events about each entity they may View, and nothing the UI reads names the viewer's
+ * Organization role. Two one-event reads tell: an event made by someone else reaches only a
+ * viewer who reads more than their own, and the viewer's own newest event records the role they
+ * had then. With neither, the viewer is taken to see only their own.
  */
 import { useUserInfo } from '@/components/authenticated-context/AuthenticatedContext';
 import { useListAuditEventsQuery } from '@confighub/rtk-query';

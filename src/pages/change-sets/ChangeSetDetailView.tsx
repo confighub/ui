@@ -29,10 +29,12 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import CalendarTodayOutlinedIcon from '@mui/icons-material/CalendarTodayOutlined';
 import DataObjectOutlinedIcon from '@mui/icons-material/DataObjectOutlined';
+import HourglassEmptyOutlinedIcon from '@mui/icons-material/HourglassEmptyOutlined';
 import PersonOutlineOutlinedIcon from '@mui/icons-material/PersonOutlineOutlined';
 
 import { useBulkPatchUnitsMutation } from '@confighub/rtk-query';
 import { getApiErrorMessage } from '@/utility/error-functions';
+import { DiffFoldsContext, type DiffFolds } from '@/components/config-diff/diffFolds';
 
 import { changeOrderPath } from '../change-orders/changeOrderAddress';
 import {
@@ -145,6 +147,25 @@ export function ChangeSetDetailView({ detail, onNotice }: { detail: ChangeSetDet
   const reviews = useChangeSetReviews(detail);
   const columns = useSharedDiffColumns();
   const [diffOpen, setDiffOpen] = useState<boolean | undefined>(undefined);
+  // What the reader folded in the full diff: Units by id, and resources under them.
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
+  const diffFolds = useMemo<DiffFolds>(
+    () => ({
+      folded: (key) => folded.has(key),
+      toggle: (key) =>
+        setFolded((current) => {
+          const next = new Set(current);
+          if (!next.delete(key)) next.add(key);
+          return next;
+        }),
+    }),
+    [folded],
+  );
+  // A review thread's row has to be drawn to be shown, so revealing opens every fold too.
+  const revealDiffs = useCallback(() => {
+    setDiffOpen(true);
+    setFolded(new Set());
+  }, []);
   const [closeDialog, setCloseDialog] = useState(false);
   const [closing, setClosing] = useState(false);
   const [closeError, setCloseError] = useState<string | undefined>(undefined);
@@ -193,6 +214,7 @@ export function ChangeSetDetailView({ detail, onNotice }: { detail: ChangeSetDet
   const imagesOnly = imageChanges.status === 'some' && imageChanges.fieldChanges.count === 0;
   const expanded = diffOpen ?? !imagesOnly;
   const status = reviewStatusText(reviews.summary);
+  const allUnitsFolded = diff.rows.length > 0 && diff.rows.every((row) => folded.has(row.unit.unitId));
 
   const governed = changeSet.ChangeWorkflowID !== undefined;
   const gates: ChangeSetCloseGates = closeGates.gates;
@@ -285,6 +307,13 @@ export function ChangeSetDetailView({ detail, onNotice }: { detail: ChangeSetDet
               <Fact term="Opened" icon={CalendarTodayOutlinedIcon}>
                 <OpenedAt value={changeSet.CreatedAt} />
               </Fact>
+              {detail.open && changeSet.CloseWhenSettled ? (
+                <Fact term="Closes" icon={HourglassEmptyOutlinedIcon} wide>
+                  <span data-testid="change-set-close-when-settled">
+                    By itself, once its Triggers and Link resolves finish
+                  </span>
+                </Fact>
+              ) : null}
             </Box>
           </Box>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'stretch' }}>
@@ -373,7 +402,20 @@ export function ChangeSetDetailView({ detail, onNotice }: { detail: ChangeSetDet
                 expanded={expanded}
                 onToggle={() => setDiffOpen(!expanded)}
                 renderBody={() => (
+                  <DiffFoldsContext.Provider value={diffFolds}>
                   <Box sx={{ marginTop: '12px' }}>
+                    {diff.rows.length > 1 ? (
+                      <Box sx={{ display: 'flex', justifyContent: 'flex-end', padding: '0 12px 6px' }}>
+                        <Button
+                          size="small"
+                          variant="text"
+                          data-testid="change-set-diff-fold-all"
+                          onClick={() => setFolded(allUnitsFolded ? new Set() : new Set(diff.rows.map((row) => row.unit.unitId)))}
+                        >
+                          {allUnitsFolded ? 'Expand all' : 'Collapse all'}
+                        </Button>
+                      </Box>
+                    ) : null}
                     {diff.rows.map((row) => (
                       <UnitDiffRow
                         key={row.unit.unitId}
@@ -400,6 +442,7 @@ export function ChangeSetDetailView({ detail, onNotice }: { detail: ChangeSetDet
                       </Box>
                     ) : null}
                   </Box>
+                  </DiffFoldsContext.Provider>
                 )}
               />
             ) : null}
@@ -433,7 +476,7 @@ export function ChangeSetDetailView({ detail, onNotice }: { detail: ChangeSetDet
         />
       </SectionCard>
 
-      <ReviewConversation slugOf={(unitId) => slugByUnitId.get(unitId)} revealDiffs={() => setDiffOpen(true)} />
+      <ReviewConversation slugOf={(unitId) => slugByUnitId.get(unitId)} revealDiffs={revealDiffs} />
 
       {detail.changeOrders.length > 0 ? (
         <SectionCard label="ChangeOrders carrying this change" title="ChangeOrders carrying this change">

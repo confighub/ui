@@ -5,12 +5,12 @@
 // Esc cancels; a click away keeps the draft open. An invalid value keeps the editor open,
 // red, with a short error and a disabled check. Staging never writes: the commit writes what is staged.
 
-import { memo, useState, type KeyboardEvent } from 'react';
+import { memo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { Box, IconButton, InputBase } from '@mui/material';
 import CheckIcon from '@mui/icons-material/Check';
 import CloseIcon from '@mui/icons-material/Close';
 import { componentTheme } from '../componentTheme';
-import { imagePrefixOf, validateValue, type EditorKind } from './editors/validate';
+import { imageTagRange, validateValue, type EditorKind } from './editors/validate';
 
 interface FieldEditorProps {
   kind: EditorKind;
@@ -21,12 +21,20 @@ interface FieldEditorProps {
 }
 
 export const FieldEditor = memo(function FieldEditor({ kind, initial, onStage, onCancel }: FieldEditorProps) {
-  const image = kind === 'image' ? imagePrefixOf(initial) : undefined;
-  const [draft, setDraft] = useState(image ? image.tag : initial);
-  const error = validateValue(kind, draft, image?.prefix);
+  const image = kind === 'image';
+  const [draft, setDraft] = useState(initial);
+  const error = validateValue(kind, draft);
   const stage = () => {
     if (error) return;
-    onStage(image ? `${image.prefix}${draft}` : draft);
+    onStage(draft);
+  };
+  // An image opens with its tag selected: typing replaces the tag, and the rest stays editable.
+  const tagSelected = useRef(false);
+  const selectTag = (e: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if (!image || tagSelected.current) return;
+    tagSelected.current = true;
+    const range = imageTagRange(e.target.value);
+    if (range) e.target.setSelectionRange(range[0], range[1]);
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
@@ -42,7 +50,6 @@ export const FieldEditor = memo(function FieldEditor({ kind, initial, onStage, o
   return (
     <span className={`fedit${error ? ' bad' : ''}`} data-testid='field-editor'>
       <span className='fedit-row'>
-        {/* An image: the whole reference in one box, the repository grey, only its tag typed. */}
         <Box
           component='span'
           sx={{
@@ -58,17 +65,13 @@ export const FieldEditor = memo(function FieldEditor({ kind, initial, onStage, o
             bgcolor: componentTheme.bgDefault,
           }}
         >
-          {image && (
-            <Box component='span' className='fedit-prefix' sx={{ fontFamily: componentTheme.fontMono, fontSize: 12, color: componentTheme.fgSubtle, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, flexShrink: 1 }}>
-              {image.prefix}
-            </Box>
-          )}
           <InputBase
             autoFocus
             multiline={kind === 'multiline'}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={onKeyDown}
+            onFocus={selectTag}
             inputProps={{ 'data-testid': 'field-editor-input', 'aria-invalid': !!error, spellCheck: false }}
             sx={{
               fontFamily: componentTheme.fontMono,
