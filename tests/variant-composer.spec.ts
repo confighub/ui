@@ -44,6 +44,42 @@ async function createBareSpace(api: ApiHelper, slug: string): Promise<string> {
   return (space as { SpaceID: string }).SpaceID;
 }
 
+type Box = { x: number; y: number; width: number; height: number };
+
+const sameBox = (a: Box, b: Box): boolean =>
+  Math.abs(a.x - b.x) < 0.5 &&
+  Math.abs(a.y - b.y) < 0.5 &&
+  Math.abs(a.width - b.width) < 0.5 &&
+  Math.abs(a.height - b.height) < 0.5;
+
+/**
+ * The locator's box once the view has stopped moving. The graph fits its
+ * view after a node first shows (once the canvas width settles, again when
+ * the canvas resizes, each fit animated), so a box read as soon as the node
+ * is visible can be where the node was, not where it is: a mouse press there
+ * misses the handle and pans the canvas instead. Settled is the same box on
+ * four reads 200 ms apart, longer than a fit and its animation.
+ */
+async function settledBox(locator: Locator): Promise<Box> {
+  const reads: Box[] = [];
+  await expect
+    .poll(
+      async () => {
+        const box = await locator.boundingBox();
+        if (!box) {
+          reads.length = 0;
+          return false;
+        }
+        reads.push(box);
+        const lastFour = reads.slice(-4);
+        return lastFour.length === 4 && lastFour.every((b) => sameBox(b, box));
+      },
+      { message: 'the node stops moving', intervals: [200], timeout: 10000 },
+    )
+    .toBe(true);
+  return reads[reads.length - 1];
+}
+
 /**
  * Opens the composer via the app's real 'V' keyboard shortcut — there is no
  * click-to-open button (see the file header). ComponentFlowGraph.tsx tracks
@@ -258,41 +294,45 @@ test.describe('inline variant composer', () => {
       await expect(parentNode).toBeVisible({ timeout: 10000 });
 
       const sourceHandle = parentNode.locator('.react-flow__handle-right');
-      const handleBox = await sourceHandle.boundingBox();
-      const nodeBox = await parentNode.boundingBox();
-      if (!handleBox || !nodeBox) throw new Error('handle/node bounding box not found');
       const viewportSize = page.viewportSize();
       if (!viewportSize) throw new Error('viewport size not available');
 
-      // Drop well clear of the NODE (not just the handle) — but computed
-      // from the actual viewport and the node's real bounds, not a fixed
-      // "+500px" offset. A fixed right-side offset assumes there's 500px of
-      // empty canvas past the handle, which isn't guaranteed: fitView's
-      // placement of a single lone node varies by viewport width, and CI's
-      // default 1280px viewport (narrower than the 1400px used in local
-      // verification, which never surfaced this) placed this node close
-      // enough to the right edge that handleBox.x + 500 landed OUTSIDE the
-      // browser viewport entirely. A coordinate outside the viewport makes
-      // document.elementFromPoint return null at the drop point (confirmed
-      // live in CI) — handleConnectEnd correctly bails on a null element
-      // (there's nothing there to disambiguate), so the composer never
-      // opened. Deterministically, not flakily: the math was wrong, not
-      // the timing.
-      //
-      // Prefer dropping to the right (matches the mockup's "clone lands in
-      // the next lane" direction), but fall back to the left — using the
-      // NODE's own box, not the handle's, so the drop point clears the
-      // node's full width rather than landing back on it — when the node
-      // sits too close to the viewport's right edge for the right side to
-      // have room.
-      const roomRight = viewportSize.width - (nodeBox.x + nodeBox.width);
-      const dropX =
-        roomRight >= 150
-          ? Math.min(nodeBox.x + nodeBox.width + 100, viewportSize.width - 40)
-          : Math.max(nodeBox.x - 100, 40);
-      const dropY = handleBox.y + handleBox.height / 2;
-
+      // Each attempt measures again, after the view has settled (see
+      // settledBox): a press where the handle was pans the canvas, and the
+      // next attempt would miss by the same pan.
       const doDrag = async () => {
+        const nodeBox = await settledBox(parentNode);
+        const handleBox = await sourceHandle.boundingBox();
+        if (!handleBox) throw new Error('handle bounding box not found');
+
+        // Drop well clear of the NODE (not just the handle) — but computed
+        // from the actual viewport and the node's real bounds, not a fixed
+        // "+500px" offset. A fixed right-side offset assumes there's 500px of
+        // empty canvas past the handle, which isn't guaranteed: fitView's
+        // placement of a single lone node varies by viewport width, and CI's
+        // default 1280px viewport (narrower than the 1400px used in local
+        // verification, which never surfaced this) placed this node close
+        // enough to the right edge that handleBox.x + 500 landed OUTSIDE the
+        // browser viewport entirely. A coordinate outside the viewport makes
+        // document.elementFromPoint return null at the drop point (confirmed
+        // live in CI) — handleConnectEnd correctly bails on a null element
+        // (there's nothing there to disambiguate), so the composer never
+        // opened. Deterministically, not flakily: the math was wrong, not
+        // the timing.
+        //
+        // Prefer dropping to the right (matches the mockup's "clone lands in
+        // the next lane" direction), but fall back to the left — using the
+        // NODE's own box, not the handle's, so the drop point clears the
+        // node's full width rather than landing back on it — when the node
+        // sits too close to the viewport's right edge for the right side to
+        // have room.
+        const roomRight = viewportSize.width - (nodeBox.x + nodeBox.width);
+        const dropX =
+          roomRight >= 150
+            ? Math.min(nodeBox.x + nodeBox.width + 100, viewportSize.width - 40)
+            : Math.max(nodeBox.x - 100, 40);
+        const dropY = handleBox.y + handleBox.height / 2;
+
         await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
         await page.mouse.down();
         await page.mouse.move(dropX, dropY, { steps: 15 });
@@ -301,13 +341,9 @@ test.describe('inline variant composer', () => {
       await doDrag();
 
       const composer = page.locator(`.react-flow__node[data-id="__variant-composer__:${parentId}"]`);
-      // Kept as a defensive measure against the class of first-interaction
-      // mount-timing race documented on openComposerViaKeyboard above (a
-      // real, separately-confirmed risk elsewhere in this suite) — but that
-      // was NOT what caused this test's earlier CI failure; the off-viewport
-      // drop point above was. One bounded retry costs nothing and still
-      // can't mask a genuine failure to open, which would fail identically
-      // on the retry too.
+      // One retry, against the first-interaction mount-timing race
+      // documented on openComposerViaKeyboard above. It cannot mask a
+      // genuine failure to open, which would fail the same way on the retry.
       if (!(await composer.isVisible({ timeout: 5000 }).catch(() => false))) {
         await doDrag();
       }
