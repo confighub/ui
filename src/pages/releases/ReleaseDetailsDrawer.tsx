@@ -16,6 +16,7 @@ import Typography from '@mui/material/Typography';
 
 import { unitConfigHref } from '../unit-detail/unitDetailHrefs';
 import { ReleaseChangesSection } from './ReleaseChangesSection';
+import { ReleaseWarningsSection } from './ReleaseWarningsSection';
 import {
   releaseChangeOrderHref,
   releaseChangeOrderName,
@@ -148,6 +149,8 @@ export const ReleaseDetailsDrawer = ({
               </Typography>
             )}
           </DetailsSection>
+
+          <ReleaseWarningsSection release={release} />
 
           {skippedUnits.length > 0 && (
             <DetailsSection title='Skipped units'>
