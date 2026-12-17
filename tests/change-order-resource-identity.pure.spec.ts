@@ -24,6 +24,7 @@ import { expect, test } from '@playwright/test';
 
 import type { ConfigDiff, ResourceDiff, ResourceInfo } from '@confighub/rtk-query';
 import {
+  addedDataOf,
   buildChangeOrderChangeGroups,
   changeEntriesOf,
   type ChangeOrderChangeSource,
@@ -90,9 +91,9 @@ function changedLeavesOf(beforeText: string, afterText: string): { path: string;
  * other side, its changed paths split on dots. None of these fixtures has an array.
  */
 function serverDiffOf(beforeData: string | undefined, afterData: string | undefined): ConfigDiff | undefined {
-  if (!beforeData || !afterData) return undefined;
+  if (beforeData === undefined || afterData === undefined) return undefined;
   const documentsOf = (data: string) =>
-    data.split(/^---\n/m).map((text, i) => {
+    data === '' ? [] : data.split(/^---\n/m).map((text, i) => {
       const resource = resourceInfoOf(text);
       return { text, resource, key: resource ? `${resource.ResourceType} ${resource.ResourceName}` : `#${i}` };
     });
@@ -214,26 +215,53 @@ test.describe('buildChangeOrderChangeGroups', () => {
     expect(g.fieldDiffs).toHaveLength(1);
   });
 
-  test('empty BEFORE data is missing data, never an empty configuration', () => {
-    // `useUnitData`'s accessors end in `|| ''`, so a row the response did not
-    // carry arrives as `''`. Reading that as real data claims a comparison
-    // nobody made.
+  test('BEFORE data nobody read is undetermined, never an empty configuration', () => {
     const [g] = buildChangeOrderChangeGroups([
-      source({ space: 'a', slug: 'deployment', beforeData: '', afterData: deployment(NEW_IMAGE) }),
+      { ...source({ space: 'a', slug: 'deployment', beforeData: undefined, afterData: deployment(NEW_IMAGE) }), diff: { Resources: [] } },
     ]);
     expect(g.determinable).toBe(false);
     expect(g.fieldDiffs).toEqual([]);
   });
 
-  test('empty AFTER data does not render the whole resource as removed', () => {
-    // Diffing real data against nothing reports every path as removed, which
-    // rendered as the promotion wiping the reader's configuration.
+  test('AFTER data nobody read does not render the whole resource as removed', () => {
     const [g] = buildChangeOrderChangeGroups([
-      source({ space: 'a', slug: 'deployment', beforeData: deployment(OLD_IMAGE), afterData: '' }),
+      source({ space: 'a', slug: 'deployment', beforeData: deployment(OLD_IMAGE), afterData: undefined }),
     ]);
+    expect(g.determinable).toBe(true);
     expect(g.fieldDiffs).toEqual([]);
-    expect(g.allPaths).toBeUndefined();
-    expect(g.fieldDiffs.some((d) => d.newValue === '-')).toBe(false);
+  });
+
+  test('a Unit the change empties shows its resource deleted, and one it fills shows it added', () => {
+    const [emptied, filled] = buildChangeOrderChangeGroups([
+      source({ space: 'a', slug: 'vpa', beforeData: resource('VPA', 'api'), afterData: '' }),
+      source({ space: 'b', slug: 'vpa', beforeData: '', afterData: resource('VPA', 'api') }),
+    ]);
+    expect(emptied.determinable).toBe(true);
+    expect(emptied.diff?.Resources?.map((r) => r.ChangeType)).toEqual(['Delete']);
+    expect(emptied.fieldDiffs).toHaveLength(1);
+    expect(filled.determinable).toBe(true);
+    expect(filled.diff?.Resources?.map((r) => r.ChangeType)).toEqual(['Add']);
+    // The two are the same resource, so they are one row of the matrix.
+    expect(filled.resourceIdentity).toBe(emptied.resourceIdentity);
+  });
+
+  test('emptied with no diff to say so is undetermined, never unchanged', () => {
+    const [g] = buildChangeOrderChangeGroups([
+      { ...source({ space: 'a', slug: 'vpa', beforeData: resource('VPA', 'api'), afterData: '' }), diff: undefined },
+    ]);
+    expect(g.determinable).toBe(false);
+  });
+
+  test('an empty Unit the change leaves empty has no row, unless the change was refused there', () => {
+    const empty = { space: 'a', slug: 'vpa', beforeData: '' };
+    expect(buildChangeOrderChangeGroups([source({ ...empty, afterData: undefined }), source({ ...empty, afterData: '' })])).toEqual([]);
+    const refused = buildChangeOrderChangeGroups([
+      { ...source({ ...empty, afterData: undefined }), conflicts: [{ reason: 'Guarded', blocks: true }] as ChangeOrderChangeSource['conflicts'] },
+    ]);
+    expect(refused).toHaveLength(1);
+    // An empty Unit the dry run gave no answer for is still undetermined.
+    const [unanswered] = buildChangeOrderChangeGroups([{ ...source({ ...empty, afterData: undefined }), cannotDetermineAfter: true }]);
+    expect(unanswered.determinable).toBe(false);
   });
 
   test('AFTER data with no diff to say what changes is undetermined, never unchanged', () => {
@@ -594,6 +622,35 @@ test.describe('one resource across variants', () => {
     // a fact we hold.
     expect(outcome.groups.map((g) => g.kind)).toEqual(['unknown', 'same']);
     expect(outcome.groups.find((g) => g.kind === 'unknown')!.spaceIds).toEqual(['b']);
+  });
+
+  test('an empty Unit does not make its Space unreadable', () => {
+    // A Unit emptied to remove its resources, beside the one the change writes.
+    const change = { slug: 'deployment', beforeData: deployment(OLD_IMAGE), afterData: deployment(NEW_IMAGE) };
+    const { groups, outcome } = outcomeOf(
+      [
+        { space: 'a', ...change },
+        { space: 'a', slug: 'vpa', beforeData: '', afterData: undefined },
+      ],
+      ['a'],
+    );
+    expect(groups.map((g) => g.unitId)).toEqual(['a/deployment']);
+    expect(outcome.groups.map((g) => g.kind)).toEqual(['same']);
+  });
+
+  test('an empty Unit does not hide that its Space lacks a resource', () => {
+    const { outcome } = outcomeOf(
+      [
+        { space: 'a', slug: 'service', beforeData: resource('Service', 'service'), afterData: undefined },
+        { space: 'a', slug: 'deployment', beforeData: deployment(OLD_IMAGE), afterData: deployment(NEW_IMAGE) },
+        { space: 'b', slug: 'service', beforeData: resource('Service', 'service'), afterData: undefined },
+        { space: 'b', slug: 'vpa', beforeData: '', afterData: undefined },
+      ],
+      ['a', 'b'],
+      [deployment(NEW_IMAGE)],
+    );
+    expect(outcome.groups.find((g) => g.kind === 'adds')?.spaceIds).toEqual(['b']);
+    expect(outcome.groups.some((g) => g.kind === 'unknown')).toBe(false);
   });
 
   test('one resource in two formats is never reported as two additions', () => {
@@ -972,7 +1029,7 @@ test.describe('one resource across variants', () => {
     const { outcome } = outcomeOf(
       [
         { space: 'a', slug: 'deployment', beforeData: deployment(OLD_IMAGE), afterData: deployment(NEW_IMAGE) },
-        { space: 'b', slug: 'deployment', beforeData: '', afterData: undefined },
+        { space: 'b', slug: 'deployment', beforeData: undefined, afterData: undefined },
       ],
       ['a', 'b'],
     );
@@ -990,4 +1047,15 @@ test.describe('one resource across variants', () => {
     expect(outcome.groups.some((g) => g.kind === 'adds')).toBe(false);
     expect(partitionShortfall(outcome)).toBe(0);
   });
+});
+
+test('a Unit the change creates is identified by its diff as by its own data', () => {
+  const service = 'apiVersion: v1\nkind: Service\nmetadata:\n  name: confighub\n  namespace: confighub\n';
+  const documents = [deployment(NEW_IMAGE), service];
+  const diff: ConfigDiff = { Resources: documents.map((ToValue) => ({ ChangeType: 'Add' as const, ToValue })) };
+  const keys = resourceIdentityJoinKeysOf(addedDataOf(diff));
+  expect(keys).toEqual(resourceIdentityJoinKeysOf(documents.map((text) => `${text.trimEnd()}\n`).join('---\n')));
+  expect(keys.length).toBeGreaterThan(0);
+  expect(addedDataOf({ Resources: [] })).toBeUndefined();
+  expect(addedDataOf(undefined)).toBeUndefined();
 });

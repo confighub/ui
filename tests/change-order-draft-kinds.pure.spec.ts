@@ -941,6 +941,25 @@ test.describe('the function dry run, classified the detail view’s way', () => 
     expect(nothing.nothingChanges).toBe(true);
   });
 
+  test('a Unit the function empties is a change, and an empty Unit it leaves alone is not unknown', () => {
+    const spaces = ['dev'];
+    const nameBySpaceId = new Map([['dev', 'dev']]);
+    const units = [
+      { unitId: 'dev-worker', slug: 'payments-worker', spaceId: 'dev', upstreamUnitId: 'base-worker', data: WORKER },
+      { unitId: 'dev-vpa', slug: 'vpa', spaceId: 'dev', upstreamUnitId: 'base-vpa', data: '' },
+    ];
+    // As the server sends it: an empty ConfigData is left out of the response.
+    const results: FunctionInvocationsResponse[] = [
+      { UnitID: 'dev-worker', SpaceID: 'dev', Success: true, HasNewMutations: true, Diff: { Resources: [{ ChangeType: 'Delete', FromValue: WORKER }] } },
+      { UnitID: 'dev-vpa', SpaceID: 'dev', Success: true, HasNewMutations: false, Diff: { Resources: [] } },
+    ];
+    const preview = assembleInvokePreview({ stages: [{ stageId: 'all', spaceIds: spaces }], inScopeSpaceIds: spaces, nameBySpaceId, units, results });
+    expect(preview.undeterminedSpaceIds).toEqual([]);
+    expect(preview.nothingChanges).toBe(false);
+    expect(preview.stages[0].outcome.groups.map((group) => group.kind)).toEqual(['same']);
+    expect(preview.stages[0].groups.map((group) => [group.unitId, group.fieldDiffs.length])).toEqual([['dev-worker', 1]]);
+  });
+
   test('a run that could not say anything anywhere is told apart from one that changes nothing', () => {
     const { spaces, nameBySpaceId, units } = workerFixture();
     const errors = spaces.map((space) => ({ UnitID: `${space}-api`, SpaceID: space, Error: { Message: 'boom', Status: 500 } })) as FunctionInvocationsResponse[];

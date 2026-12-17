@@ -39,6 +39,7 @@ import { useChangeOrderChangesWithStatus } from '../x/apps/change-order/useChang
 import type { ChangeOrderChangesStatus, PromotionLinkChange } from '../x/apps/change-order/changeOrderChanges';
 import type { FanOutSource } from '../x/apps/change-order/useFanOutSource';
 import {
+  addedDataOf,
   resourceIdentityJoinKeysOf,
   resourceIdentityKeyOf,
   serverDiffGroupParts,
@@ -445,7 +446,7 @@ export function useChangeOrderConsoleChanges(args: {
   );
 
   const units = useMemo(() => allUnits ?? [], [allUnits]);
-  const { dataFor: unitDataFor } = useUnitDataMap(units.map((u) => u.Unit?.UnitID));
+  const { dataFor: unitDataFor, answered: unitDataAnswered } = useUnitDataMap(units.map((u) => u.Unit?.UnitID));
 
   const currentDataByUnitId = useMemo(() => {
     const index = new Map<string, { slug: string; spaceId: string; data?: string; toolchainType?: string }>();
@@ -457,12 +458,13 @@ export function useChangeOrderConsoleChanges(args: {
       index.set(unitId, {
         slug,
         spaceId,
-        data: unitDataFor(unitId),
+        // '' is a Unit that holds no configuration; one not read yet has no data at all.
+        data: unitDataAnswered(unitId) ? unitDataFor(unitId) : undefined,
         toolchainType: unit.Unit?.ToolchainType ?? undefined,
       });
     }
     return index;
-  }, [units, unitDataFor]);
+  }, [units, unitDataFor, unitDataAnswered]);
 
   const spaceNameBySpaceId = useMemo(() => {
     const index = new Map<string, string>();
@@ -636,7 +638,6 @@ export function useChangeOrderConsoleChanges(args: {
       if (
         unitDiff === undefined
         || unitDiff.Error !== undefined
-        || ctx.data === undefined
         || (fromRevisionNum > 0 && toRevisionNum === 0)
       ) {
         droppedFromSource += 1;
@@ -648,8 +649,12 @@ export function useChangeOrderConsoleChanges(args: {
        * every spelling: a variant that does not hold a resource the change creates
        * is the "Adds resources" case the card exists to raise.
        */
-      if (fromRevisionNum === 0 && toRevisionNum > 0) {
-        for (const key of resourceIdentityJoinKeysOf(ctx.data)) createdResourceKeys.add(key);
+      const creates = fromRevisionNum === 0 && toRevisionNum > 0;
+      // Without its data, a created Unit is still identified, by its diff: the outcome filter
+      // would otherwise call a variant that lacks the Unit's resources the same as the others.
+      const after = ctx.data ?? (creates ? addedDataOf(unitDiff.Diff) : undefined);
+      if (creates) {
+        for (const key of resourceIdentityJoinKeysOf(after)) createdResourceKeys.add(key);
       }
       // The Unit before the change, where the baseline has it, for the spellings a
       // change that alters identity (a rename, a namespace rewrite) leaves behind.
@@ -660,7 +665,7 @@ export function useChangeOrderConsoleChanges(args: {
         // The same identity the stage rows are keyed on, so "does the change
         // carry this resource" can be asked of a stage row at all. Without it
         // the authored change and the stage grid share no vocabulary.
-        resourceIdentity: resourceIdentityKeyOf(before) ?? resourceIdentityKeyOf(ctx.data),
+        resourceIdentity: resourceIdentityKeyOf(before) ?? resourceIdentityKeyOf(after),
         /*
          * EVERY spelling, both sides. A stage row keys from the BEFORE side, so
          * matching the authored change on one side alone loses exactly the
@@ -670,8 +675,8 @@ export function useChangeOrderConsoleChanges(args: {
          * The set is only ever tested for membership, so each extra spelling
          * costs one entry and removes a near-miss.
          */
-        resourceIdentityJoinKeys: resourceIdentityJoinKeysOf(before, ctx.data),
-        ...serverDiffGroupParts(unitDiff.Diff ?? { Resources: [] }, before, ctx.data),
+        resourceIdentityJoinKeys: resourceIdentityJoinKeysOf(before, after),
+        ...serverDiffGroupParts(unitDiff.Diff ?? { Resources: [] }, before, after),
         written: true,
         determinable: true,
       });

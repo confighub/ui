@@ -26,6 +26,7 @@ import {
   type DraftStagePreview,
   assembleDraftPreview,
   outsideEveryStage,
+  withoutEmptyClones,
 } from './draftPreview';
 import type {
   DraftDerivedStatus,
@@ -371,7 +372,7 @@ export function useDraftPreview(args: UseDraftPreviewArgs): DraftPreview {
           slug: unit.slug,
           spaceId: unit.spaceId,
           upstreamUnitId: unit.upstreamUnitId,
-          data: unitDataById.get(unit.unitId) || undefined,
+          data: unitDataById.get(unit.unitId),
         }),
       ),
     [scopeUnits, unitDataById],
@@ -386,10 +387,18 @@ export function useDraftPreview(args: UseDraftPreviewArgs): DraftPreview {
       ),
     [units],
   );
+  const cloneDataByRevisionId = useMemo(
+    () =>
+      new Map(
+        (cloneDataRead.currentData ?? []).map((row) => [row.RevisionID ?? '', row.Data ?? '']),
+      ),
+    [cloneDataRead.currentData],
+  );
+  const previewRanges = useMemo(
+    () => withoutEmptyClones(ranges, cloneDataByRevisionId),
+    [ranges, cloneDataByRevisionId],
+  );
   const clones = useMemo(() => {
-    const dataById = new Map(
-      (cloneDataRead.currentData ?? []).map((row) => [row.RevisionID ?? '', row.Data ?? '']),
-    );
     const dataStatus = (revisionId: string | undefined): DraftReadStatus => {
       if (revisionId === undefined || cloneDataRead.isError) return 'failed';
       return cloneDataRead.currentData === undefined ? 'loading' : 'resolved';
@@ -405,7 +414,7 @@ export function useDraftPreview(args: UseDraftPreviewArgs): DraftPreview {
         ];
       return { diff, diffStatus: diff === undefined ? 'failed' : 'resolved' };
     };
-    return cloneRanges.flatMap((range) => {
+    return withoutEmptyClones(cloneRanges, cloneDataByRevisionId).flatMap((range) => {
       const diff = diffOf(range);
       return range.cloneSpaceIds.map(
         (spaceId): DraftClone => ({
@@ -415,7 +424,7 @@ export function useDraftPreview(args: UseDraftPreviewArgs): DraftPreview {
           data:
             range.endRevisionId === undefined
               ? undefined
-              : dataById.get(range.endRevisionId) || undefined,
+              : cloneDataByRevisionId.get(range.endRevisionId),
           dataStatus: dataStatus(range.endRevisionId),
           ...diff,
         }),
@@ -423,6 +432,7 @@ export function useDraftPreview(args: UseDraftPreviewArgs): DraftPreview {
     });
   }, [
     cloneRanges,
+    cloneDataByRevisionId,
     cloneDataRead.currentData,
     cloneDataRead.isError,
     cloneDiffRead.currentData,
@@ -499,7 +509,7 @@ export function useDraftPreview(args: UseDraftPreviewArgs): DraftPreview {
         inScopeSpaceIds,
         nameBySpaceId,
         units,
-        ranges,
+        ranges: previewRanges,
         replayed: previewSkip ? [] : replayed.currentData,
         squashed: previewSkip ? [] : squashed.currentData,
         carriedResourceKeys,
@@ -530,7 +540,7 @@ export function useDraftPreview(args: UseDraftPreviewArgs): DraftPreview {
     unitDataPending,
     stagesLoading,
     inScopeSpaceIds,
-    ranges,
+    previewRanges,
     units,
     carriedResourceKeys,
     foreignSpaceIds,

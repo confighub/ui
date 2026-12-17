@@ -134,11 +134,17 @@ export const useRevisionDataMap = (revisionIds: (string | undefined)[]) => {
     }
     return (revisionId?: string) => (revisionId && byRevisionId.get(revisionId)) || '';
   }, [data]);
+  // dataFor answers '' both for a Revision that holds no configuration and for one the read has
+  // not answered for; this tells the two apart, as useUnitDataMap's does.
+  const answered = useMemo(() => {
+    const ids = new Set((data ?? []).map((row) => row.RevisionID));
+    return (revisionId?: string) => !!revisionId && ids.has(revisionId);
+  }, [data]);
   // Whether dataFor answers for every id: until the request lands it returns '' for all of
   // them, which a caller comparing configurations would read as every field changed.
   const ready = ids.length === 0 || (data !== undefined && !isFetching);
   // A failed read also answers '' for every id: a caller that decides on the data says so.
-  return { dataFor, isFetching, ready, error: ids.length === 0 ? undefined : error };
+  return { dataFor, answered, isFetching, ready, error: ids.length === 0 ? undefined : error };
 };
 
 /**

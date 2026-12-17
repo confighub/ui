@@ -26,13 +26,14 @@
  * RULE 11 BINDS THIS FILE. The other ten bind the row key and the outcome
  * filter; all eleven are listed in `changeOrderMatrix.ts`'s header.
  *
- * 11. ABSENT AND EMPTY ARE THE SAME THING, AND NEITHER IS EVER DIFFED.
- *     `useUnitData`'s accessors end in `|| ''`, so a payload the response did not
- *     carry arrives as `''` and a guard testing `=== undefined` lets it through.
- *     Diffing real data against nothing reports every path as removed, and the
- *     promote preview then shows the reader their entire configuration being
- *     erased. `hasConfig` is the guard; a change that reads a payload states
- *     whether it goes through it.
+ * 11. ABSENT IS NOT EMPTY. `undefined` is a configuration nobody has read, and
+ *     nothing is claimed from it. `''` is one that was read and holds nothing: a
+ *     Unit emptied to remove its resources, or one not filled yet. Taking the
+ *     second for the first reports a Space as unreadable for as long as it holds
+ *     one empty Unit; taking the first for the second claims a comparison nobody
+ *     made. `useUnitData`'s `dataFor` accessors answer `''` for both, so a caller
+ *     asks `answered` before it passes their value here. What a change removes is
+ *     the server's diff to say, never an absence of data.
  */
 
 import type { ConfigDiff, MutationConflict, PathChange, PromoteLinkResult, PromoteResult, ResourceInfo } from '@confighub/rtk-query';
@@ -49,9 +50,12 @@ export interface ChangeOrderChangeSource {
   unitId: string;
   /** Unit slug — used as the resource name. Never rendered as "unit". */
   slug: string;
-  /** Base64 configuration data BEFORE the promotion (or before the change). */
+  /**
+   * Configuration data BEFORE the promotion (or before the change): `undefined` when it
+   * has not been read, `''` when the Unit holds none.
+   */
   beforeData: string | undefined;
-  /** Base64 configuration data AFTER it. */
+  /** Configuration data AFTER it, in the same terms. */
   afterData: string | undefined;
   /**
    * What changes from BEFORE to AFTER, as the server computed it: the promote dry
@@ -197,9 +201,10 @@ const PLANNED_SPACE_ACTIONS: ReadonlySet<string> = new Set(['Promote', 'Unchange
  *
  * ⚠️ A UNIT WITH NO CONFIGURATION IS ONE OF TWO THINGS. The server returns `ConfigData`
  * and `Diff` only for a Unit the promotion writes, so a Unit it marks, skips or leaves
- * unchanged has neither and is unchanged. One it would write and still lacks either for,
- * or reports an error for, is not: it is undetermined, and must not read as "this
- * promotion changes nothing here".
+ * unchanged has neither and is unchanged. One it would write and has no `Diff` for, or
+ * reports an error for, is not: it is undetermined, and must not read as "this promotion
+ * changes nothing here". One with a `Diff` and no `ConfigData` is a Unit the promotion
+ * empties, because the server leaves an empty string out of its response.
  */
 export function readPromotionPreview(result: PromoteResult | undefined): StagePromotionPreview {
   const preview: StagePromotionPreview = {
@@ -232,6 +237,9 @@ export function readPromotionPreview(result: PromoteResult | undefined): StagePr
         preview.diffByUnitId.set(unitId, unit.Diff);
       } else if (NON_WRITING_UNIT_ACTIONS.has(unit.Action ?? '')) {
         preview.unchangedUnitIds.add(unitId);
+      } else if (unit.Diff !== undefined) {
+        preview.dataByUnitId.set(unitId, '');
+        preview.diffByUnitId.set(unitId, unit.Diff);
       } else {
         preview.undeterminedUnitIds.add(unitId);
       }
@@ -374,16 +382,17 @@ export function changeEntriesOf(diff: ConfigDiff): { path: string; oldValue: str
 }
 
 /**
- * Is there configuration here to read?
- *
- * The empty string is not an empty configuration, it is a missing one.
- * `useUnitData`'s accessors end in `|| ''`, so a row the response did not carry
- * arrives as `''` rather than as `undefined`, and the two cases are
- * indistinguishable by the time they reach here. Testing only for `undefined`
- * lets a missing payload through as if it were real, and diffing real data
- * against nothing reports every path as removed — the failure this file's header
- * describes.
+ * The configuration of a Unit a change creates, from the server's diff of it: every resource
+ * is added whole. It identifies the Unit's resources where its own data has not been read.
  */
+export function addedDataOf(diff: ConfigDiff | undefined): string | undefined {
+  const added = (diff?.Resources ?? []).flatMap((resource) =>
+    resource.ChangeType === 'Add' && resource.ToValue ? [resource.ToValue.replace(/\n*$/, '\n')] : [],
+  );
+  return added.length === 0 ? undefined : added.join('---\n');
+}
+
+/** Is there configuration here to parse? Neither unread nor empty data has any. */
 function hasConfig(data: string | undefined): boolean {
   return data !== undefined && data !== '';
 }
@@ -541,24 +550,38 @@ export function resourceIdentityJoinKeysOf(
  * the response NAMES and gives nothing for is a third case, and it is now
  * carried separately — see `answeredWithNoDataUnitIds` in `useChangeOrderChanges`.
  *
+ * A Unit that holds no configuration and that the change leaves that way has no group:
+ * there is no resource to report on. One the change fills or empties has the server's diff.
+ *
  * The caller is responsible for not asking at all until the dry-run has landed —
  * see `useChangeOrderChanges`. This function guarantees only that absence is never
  * rendered as destruction.
  */
 export function buildChangeOrderChangeGroups(sources: ChangeOrderChangeSource[]): ChangeOrderChangeGroup[] {
-  return sources.map((source) => {
-    // Rule 16's mirror image: no "before" data means there is nothing honest to
-    // diff against, so this resource's fate is undetermined too — never "every
-    // path is new", which is what diffing against absence would report. Nor is
-    // AFTER data with no diff to say what changes in it.
-    const writes = hasConfig(source.afterData);
+  return sources.flatMap((source) => {
+    // Rule 16's mirror image: "before" data nobody read means there is nothing
+    // honest to diff against, so this resource's fate is undetermined too — never
+    // "every path is new", which is what diffing against absence would report. Nor
+    // is AFTER data with no diff to say what changes in it.
+    const writes = source.afterData !== undefined;
     const determinable =
-      hasConfig(source.beforeData) && !source.cannotDetermineAfter && (!writes || source.diff !== undefined);
+      source.beforeData !== undefined && !source.cannotDetermineAfter && (!writes || source.diff !== undefined);
     const parts =
       determinable && writes && source.diff !== undefined
         ? serverDiffGroupParts(source.diff, source.beforeData, source.afterData)
         : { diff: undefined, fieldDiffs: [], resourceKind: resourceKindOf(source.beforeData, source.afterData, undefined) };
-    return {
+    /*
+     * An empty Unit the change leaves empty holds no resource, so it has no row. With one,
+     * it would be keyed on its slug and the matrix would take its Space for one that files
+     * resources under slugs, and could no longer say that the Space lacks a resource.
+     */
+    if (
+      determinable
+      && source.beforeData === ''
+      && parts.fieldDiffs.length === 0
+      && (source.conflicts ?? []).length === 0
+    ) return [];
+    return [{
       unitId: source.unitId,
       resourceName: source.slug,
       resourceKind: parts.resourceKind,
@@ -583,7 +606,7 @@ export function buildChangeOrderChangeGroups(sources: ChangeOrderChangeSource[])
       diff: parts.diff,
       written: source.written,
       determinable,
-    };
+    }];
   });
 }
 

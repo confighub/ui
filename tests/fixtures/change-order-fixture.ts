@@ -816,20 +816,21 @@ export async function buildChangeOrderFixture(
       if (node.previousStage) labels.PreviousStage = node.previousStage;
 
       /*
-       * `UpstreamSpaceID` IS WHAT MAKES A SPACE A VARIANT, AND IT IS NOT
-       * DECORATION. `POST /api/promote` reads it to find what each Space takes
-       * from, and refuses a Space without one — "only spaces created by
-       * `cub variant create` can be promoted". The product's own create-variant
-       * flow writes it (`useCreateVariantMutation`), so a fixture that omits it
-       * builds Spaces no promotion can act on: every promote test would fail
-       * against a topology no user can actually produce.
+       * The Space's `UpstreamSpaceID` field IS WHAT MAKES A SPACE A VARIANT,
+       * AND IT IS NOT DECORATION. `POST /api/promote` reads it to find what
+       * each Space takes from, and refuses a Space without one ("has no
+       * upstream space"). The server reads only the field, never an
+       * annotation of the same name. The server sets it on each Space it
+       * clones (`bulkCreateSpaces`), and a clone is how the product's
+       * create-variant flow (`useCreateVariantMutation`) makes a variant. So a
+       * fixture that omits it builds Spaces no promotion can act on: every
+       * promote test would fail against a topology no user can actually
+       * produce.
        *
        * Safe to read `spaces[node.upstream]` here because TOPOLOGY is ordered
        * upstream-first — a node's upstream is always created before it.
        */
-      const annotations: Record<string, string> = {};
       const upstream = node.upstream === undefined ? undefined : spaces[node.upstream];
-      if (upstream !== undefined) annotations.UpstreamSpaceID = upstream.spaceId;
       // The base has no live status: nothing deploys it. A deployment's is
       // reported on each Release `releaseStage` publishes.
       if (node.upstream) healthByName[node.name] = node.health;
@@ -839,7 +840,7 @@ export async function buildChangeOrderFixture(
           Slug: slug,
           ComponentID: component.ComponentID,
           Labels: labels,
-          ...(Object.keys(annotations).length > 0 ? { Annotations: annotations } : {}),
+          ...(upstream !== undefined ? { UpstreamSpaceID: upstream.spaceId } : {}),
         } as never,
       });
 

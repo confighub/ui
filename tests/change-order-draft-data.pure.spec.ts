@@ -39,6 +39,7 @@ import {
   startsFromTag,
   suggestedEnd,
   validEnds,
+  type DraftUnitRange,
 } from '../src/pages/change-orders/draft/draftChangeCards';
 import {
   DRAFT_STAGE_WORDS,
@@ -66,6 +67,7 @@ import {
   orderStageMembers,
   outlierText,
   readUpgradePreview,
+  withoutEmptyClones,
 } from '../src/pages/change-orders/draft/draftPreview';
 import { retryFailedReads } from '../src/pages/change-orders/draft/draftRetry';
 import {
@@ -73,6 +75,7 @@ import {
   linkedSpacesOf,
   updateTypeAvailability,
 } from '../src/pages/change-orders/draft/draftUpdateTypes';
+import { draftSourceGroupsOf } from '../src/pages/change-orders/draft/draftSourceGroups';
 import type {
   DraftPastChangeOrder,
   DraftRow,
@@ -875,6 +878,51 @@ function answer(
   return { replayed, squashed };
 }
 
+test.describe('the change at the source', () => {
+  const VPA = 'apiVersion: autoscaling.k8s.io/v1\nkind: VerticalPodAutoscaler\nmetadata:\n  name: web\n';
+  const removed: ConfigDiff = {
+    Resources: [
+      {
+        Resource: { ResourceType: 'autoscaling.k8s.io/v1/VerticalPodAutoscaler', ResourceName: '/web', ResourceNameWithoutScope: 'web' },
+        ChangeType: 'Delete',
+        FromValue: VPA,
+      },
+    ],
+  };
+  const emptied: DraftUnitRange = {
+    unitId: 'vpa',
+    slug: 'vpa',
+    carry: 'carries',
+    start: 2,
+    end: 3,
+    startRevisionId: 'vpa#2',
+    endRevisionId: 'vpa#3',
+    cloneSpaceIds: [],
+  };
+
+  test('a base Unit the change empties is read, and carries the resource that goes', () => {
+    const read = draftSourceGroupsOf({
+      carrying: [emptied],
+      unitDiffs: [{ UnitID: 'vpa', Diff: removed }],
+      dataByRevisionId: new Map([['vpa#2', VPA], ['vpa#3', '']]),
+    });
+    expect(read.failed).toBe(false);
+    expect(read.groups.map((group) => group.fieldDiffs.length)).toEqual([1]);
+    expect(read.groups[0].resourceIdentity).toBeDefined();
+    expect(carriedResourceKeysOf(read.groups, read.created)?.size).toBeGreaterThan(0);
+  });
+
+  test('a Revision nobody could read is a failed read, never an empty Unit', () => {
+    const read = draftSourceGroupsOf({
+      carrying: [emptied],
+      unitDiffs: [{ UnitID: 'vpa', Diff: removed }],
+      dataByRevisionId: new Map([['vpa#2', VPA]]),
+    });
+    expect(read.failed).toBe(true);
+    expect(read.groups).toEqual([]);
+  });
+});
+
 test.describe('readUpgradePreview', () => {
   test("the data is the replay's and the diff the squash's, where the two land on the same configuration", () => {
     const one = answer('dev/api', 'dev', deployment('dev'), apiDiff(true));
@@ -897,6 +945,18 @@ test.describe('readUpgradePreview', () => {
     expect([...preview.undeterminedUnitIds].sort()).toEqual(['dev/api', 'stg/api']);
     expect(preview.dataByUnitId.size).toBe(0);
     expect(preview.unchangedUnitIds.size).toBe(0);
+  });
+
+  test('a Unit the upgrade empties holds nothing, and its diff says what goes', () => {
+    const deleted: ConfigDiff = { Resources: [{ ChangeType: 'Delete', FromValue: 'kind: VPA\n' }] };
+    const { replayed, squashed } = answer('dev/vpa', 'dev', '', deleted);
+    // As the server sends it: an empty ConfigData is left out of the response.
+    delete replayed.ConfigData;
+    delete squashed.ConfigData;
+    const preview = readUpgradePreview([replayed], [squashed]);
+    expect(preview.dataByUnitId.get('dev/vpa')).toBe('');
+    expect(preview.diffByUnitId.get('dev/vpa')).toEqual(deleted);
+    expect(preview.undeterminedUnitIds.size).toBe(0);
   });
 
   test('a withheld value is kept as the server reported it: the field, its container, what stays, what the base writes', () => {
@@ -1207,6 +1267,22 @@ test.describe('the preview over stages', () => {
     ).toEqual([['adds', ['apac'], 'apac']]);
     expect(cloneOnly.totals).toMatchObject({ same: 0, adds: 1 });
     expect(cloneOnly.outliers.map((o) => o.text)).toEqual(['adds payments-worker']);
+  });
+
+  test('a clone that would hold no configuration adds no resource; one not read yet still does', () => {
+    const fixture = paymentsFixture();
+    const worker = fixture.ranges.find((range) => range.unitId === 'worker')!;
+    const addsWith = (data: ReadonlyMap<string, string>) =>
+      assembleDraftPreview({
+        stages: [{ stageId: 'prod', spaceIds: ['apac'] }],
+        inScopeSpaceIds: ['apac'],
+        ...fixture,
+        ranges: withoutEmptyClones(fixture.ranges, data),
+      }).outliers.flatMap((outlier) => outlier.facts.filter((fact) => fact.kind === 'adds'));
+    expect(worker.endRevisionId).toBeDefined();
+    expect(addsWith(new Map([[worker.endRevisionId!, '']]))).toEqual([]);
+    expect(addsWith(new Map())).toHaveLength(1);
+    expect(addsWith(new Map([[worker.endRevisionId!, deployment('payments', 'payments-worker')]]))).toHaveLength(1);
   });
 
   test('two variants that both lack a carried resource are raised together', () => {

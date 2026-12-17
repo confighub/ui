@@ -146,9 +146,9 @@ export function invokeSourcesOf(
     if (result === undefined) return { ...base, afterData: unit.data, diff: NO_CHANGE, cannotDetermineAfter: false };
     if (!answered(result)) return { ...base, afterData: undefined, diff: undefined, cannotDetermineAfter: true };
     if (wroteNothing(result)) return { ...base, afterData: unit.data, diff: NO_CHANGE, cannotDetermineAfter: false };
-    if (result.ConfigData === undefined || result.ConfigData === '' || result.Diff === undefined)
-      return { ...base, afterData: undefined, diff: undefined, cannotDetermineAfter: true };
-    return { ...base, afterData: result.ConfigData, diff: result.Diff, cannotDetermineAfter: false };
+    if (result.Diff === undefined) return { ...base, afterData: undefined, diff: undefined, cannotDetermineAfter: true };
+    // The server leaves an empty string out of its response: a Diff alone is a Unit the call empties.
+    return { ...base, afterData: result.ConfigData ?? '', diff: result.Diff, cannotDetermineAfter: false };
   });
 }
 
@@ -178,7 +178,7 @@ export function assembleInvokePreview(input: {
       const result = resultByUnitId.get(unit.unitId);
       if (result === undefined) continue;
       if (wroteNothing(result)) continue;
-      if (!answered(result) || result.ConfigData === undefined || result.ConfigData === '') undetermined.add(spaceId);
+      if (!answered(result) || (!result.ConfigData && result.Diff === undefined)) undetermined.add(spaceId);
       else if (changes(result)) changed.add(spaceId);
     }
   }

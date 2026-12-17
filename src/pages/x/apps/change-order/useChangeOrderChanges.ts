@@ -99,7 +99,10 @@ export interface UseChangeOrderChangesArgs {
    * stage-level flag is the wrong granularity here specifically.
    */
   takenSpaceIds: ReadonlySet<string>;
-  /** Current configuration data per Unit, keyed by unit id — the "before" side. */
+  /**
+   * Current configuration data per Unit, keyed by unit id — the "before" side. `data` is
+   * `undefined` until it is read, and `''` for a Unit that holds none.
+   */
   currentDataByUnitId: ReadonlyMap<string, { slug: string; spaceId: string; data?: string }>;
   skip: boolean;
   /**
@@ -368,7 +371,7 @@ export function useChangeOrderChangesWithStatus(args: UseChangeOrderChangesArgs)
   // Revision configuration is its own API now, not a selectable field — see
   // useUnitData.ts's file header. Fetched for exactly the revisions the list
   // above named, in one request.
-  const { dataFor: carryingDataFor, isFetching: carryingDataFetching } = useRevisionDataMap(
+  const { dataFor: carryingDataFor, answered: carryingDataAnswered, isFetching: carryingDataFetching } = useRevisionDataMap(
     (carryingRevisions ?? []).map((r) => r.Revision?.RevisionID),
   );
 
@@ -394,11 +397,14 @@ export function useChangeOrderChangesWithStatus(args: UseChangeOrderChangesArgs)
       if (unitId === undefined || revisionId === undefined || revisionNum === undefined) continue;
       const existingNum = revisionNumIndex.get(unitId);
       if (existingNum !== undefined && existingNum >= revisionNum) continue;
-      dataIndex.set(unitId, carryingDataFor(revisionId));
+      // A Revision whose data was not read is written all the same, with nothing to say
+      // what it holds; one that was read as '' is a Unit this change left empty.
+      if (carryingDataAnswered(revisionId)) dataIndex.set(unitId, carryingDataFor(revisionId));
+      else dataIndex.delete(unitId);
       revisionNumIndex.set(unitId, revisionNum);
     }
     return { writtenDataByUnitId: dataIndex, writtenRevisionNumByUnitId: revisionNumIndex };
-  }, [carryingRevisions, carryingDataFor]);
+  }, [carryingRevisions, carryingDataFor, carryingDataAnswered]);
 
   const writtenUnitIds = useMemo(
     () => [...writtenRevisionNumByUnitId.keys()].sort((a, b) => a.localeCompare(b)),
@@ -458,7 +464,7 @@ export function useChangeOrderChangesWithStatus(args: UseChangeOrderChangesArgs)
   );
   // Same reason as carryingDataFor above: Revision configuration is fetched
   // separately from the list now.
-  const { dataFor: priorDataFor, isFetching: priorDataFetching } = useRevisionDataMap(
+  const { dataFor: priorDataFor, answered: priorDataAnswered, isFetching: priorDataFetching } = useRevisionDataMap(
     (priorRevisions ?? []).map((r) => r.Revision?.RevisionID),
   );
 
@@ -492,10 +498,10 @@ export function useChangeOrderChangesWithStatus(args: UseChangeOrderChangesArgs)
       const revisionId = revision.Revision?.RevisionID;
       if (unitId === undefined || revisionNum === undefined || revisionId === undefined) continue;
       if (writtenRevisionNumByUnitId.get(unitId) !== revisionNum + 1) continue;
-      index.set(unitId, priorDataFor(revisionId));
+      if (priorDataAnswered(revisionId)) index.set(unitId, priorDataFor(revisionId));
     }
     return index;
-  }, [priorRevisions, writtenRevisionNumByUnitId, priorDataFor]);
+  }, [priorRevisions, writtenRevisionNumByUnitId, priorDataFor, priorDataAnswered]);
 
   // ── Assemble the selected stage ─────────────────────────────────────────────
   return useMemo(() => {
@@ -536,14 +542,12 @@ export function useChangeOrderChangesWithStatus(args: UseChangeOrderChangesArgs)
     for (const spaceId of selectedStage.spaceIds) {
       for (const [unitId, unit] of currentDataByUnitId) {
         if (unit.spaceId !== spaceId) continue;
-        const writtenValue = writtenDataByUnitId.get(unitId);
-        const written = writtenValue !== undefined;
+        const written = writtenRevisionNumByUnitId.has(unitId);
         const unwritten = !written && !dryRunDataByUnitId.has(unitId) && unwrittenUnitIds.has(unitId);
         // A Unit the promotion would not write keeps what it holds now.
-        const afterData =
-          writtenValue
-          ?? dryRunDataByUnitId.get(unitId)
-          ?? (unwritten ? unit.data : undefined);
+        const afterData = written
+          ? writtenDataByUnitId.get(unitId)
+          : (dryRunDataByUnitId.get(unitId) ?? (unwritten ? unit.data : undefined));
         // A written unit's "before" is its own pre-promotion revision (see
         // priorDataByUnitId above), never `unit.data` — that's the CURRENT,
         // already-promoted value, which is what afterData is too for any
@@ -563,13 +567,13 @@ export function useChangeOrderChangesWithStatus(args: UseChangeOrderChangesArgs)
           written,
           /*
            * Undeterminable when the request failed outright, OR when this
-           * specific unit came back named but empty. The second is the per-unit
-           * case a scope-level flag structurally cannot express.
+           * specific unit came back named with no answer. The second is the per-unit
+           * case a scope-level flag structurally cannot express. A written Unit is
+           * undeterminable when the Revision it was written as could not be read.
            */
           cannotDetermineAfter:
-            !written
-            && afterData === undefined
-            && (dryRunFailed || answeredWithNoDataUnitIds.has(unitId) || unplannedSpaceIds.has(spaceId)),
+            afterData === undefined
+            && (written || dryRunFailed || answeredWithNoDataUnitIds.has(unitId) || unplannedSpaceIds.has(spaceId)),
         });
       }
     }
@@ -601,6 +605,7 @@ export function useChangeOrderChangesWithStatus(args: UseChangeOrderChangesArgs)
     selectedStage,
     currentDataByUnitId,
     writtenDataByUnitId,
+    writtenRevisionNumByUnitId,
     priorDataByUnitId,
     dryRunDataByUnitId,
     dryRunDiffByUnitId,

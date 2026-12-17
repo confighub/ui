@@ -5,11 +5,6 @@ import { useMemo } from 'react';
 import { useSearchRevisionDataChunkedQuery } from '@/hooks/chunkedQueriesApi';
 import type { UnitDiff } from '@confighub/rtk-query';
 
-import {
-  resourceIdentityJoinKeysOf,
-  resourceIdentityKeyOf,
-  serverDiffGroupParts,
-} from '../../x/apps/change-order/changeOrderChanges';
 import type { ChangeOrderChangeGroup } from '../../x/apps/change-order/changeOrderTypes';
 import { useGetDraftSourceDiffQuery } from '../changeOrderImageDiffApi';
 import { carriedResourceKeysOf } from '../changeOrderOutcome';
@@ -19,8 +14,9 @@ import {
   type ImageChanges,
   imageChangesOfRead,
 } from '../imageChange';
-import { type DraftUnitRange, FIRST_REVISION_NUM } from './draftChangeCards';
+import type { DraftUnitRange } from './draftChangeCards';
 import { draftCopy } from './draftCopy';
+import { draftSourceGroupsOf } from './draftSourceGroups';
 import type { DraftDerivedStatus, DraftUpstream } from './draftTypes';
 import { useRetry } from './useRetry';
 
@@ -189,37 +185,11 @@ export function useDraftSourceDiff(args: {
       return { status: 'failed', unitDiffs: undefined, imageChanges, ...nothing };
     if (unitDiffs === undefined || dataPending)
       return { status: 'loading', unitDiffs, imageChanges, ...nothing };
-    const diffByUnitId = new Map(unitDiffs.map((unitDiff) => [unitDiff.UnitID, unitDiff]));
-    const dataOf = (revisionId: string | undefined) =>
-      revisionId === undefined ? undefined : dataById.get(revisionId) || undefined;
-    const groups: ChangeOrderChangeGroup[] = [];
-    const created = new Set<string>();
-    let failed = false;
-    for (const range of carrying) {
-      const unitDiff = diffByUnitId.get(range.unitId);
-      const before = dataOf(range.startRevisionId);
-      const after = dataOf(range.endRevisionId);
-      if (
-        unitDiff?.Diff === undefined ||
-        unitDiff.Error !== undefined ||
-        after === undefined
-      ) {
-        failed = true;
-        continue;
-      }
-      // A Unit no variant holds starts at its empty first Revision: the change creates its resources.
-      if (range.start === FIRST_REVISION_NUM)
-        for (const key of resourceIdentityJoinKeysOf(after)) created.add(key);
-      groups.push({
-        unitId: range.unitId,
-        resourceName: range.slug,
-        resourceIdentity: resourceIdentityKeyOf(before) ?? resourceIdentityKeyOf(after),
-        resourceIdentityJoinKeys: resourceIdentityJoinKeysOf(before, after),
-        ...serverDiffGroupParts(unitDiff.Diff, before, after),
-        written: true,
-        determinable: true,
-      });
-    }
+    const { groups, created, failed } = draftSourceGroupsOf({
+      carrying,
+      unitDiffs,
+      dataByRevisionId: dataById,
+    });
     return {
       status: failed ? 'failed' : 'resolved',
       reason: undefined,

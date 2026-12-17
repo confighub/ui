@@ -46,6 +46,15 @@ test('a Unit the promotion writes with no diff of what changes is undetermined',
   expect(preview.dataByUnitId.has('web')).toBe(false);
 });
 
+/* The server leaves an empty string out of its response, so an emptied Unit has a Diff alone. */
+test('a Unit the promotion empties holds nothing, and its diff says what goes', () => {
+  const deleted = { Resources: [{ ChangeType: 'Delete' as const, FromValue: 'kind: VPA\n' }] };
+  const preview = readPromotionPreview(result([{ UnitID: 'vpa', Action: 'Upgrade', Diff: deleted }]));
+  expect(preview.dataByUnitId.get('vpa')).toBe('');
+  expect(preview.diffByUnitId.get('vpa')).toEqual(deleted);
+  expect(preview.undeterminedUnitIds.size).toBe(0);
+});
+
 test('a Unit the promotion marks, skips or leaves alone is unchanged', () => {
   const preview = readPromotionPreview(
     result([

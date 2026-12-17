@@ -180,7 +180,7 @@ export function useDraftInvokePreview(args: UseDraftInvokePreviewArgs): DraftInv
           slug: unit.slug,
           spaceId: unit.spaceId,
           upstreamUnitId: unit.upstreamUnitId,
-          data: unitDataById.get(unit.unitId) || undefined,
+          data: unitDataById.get(unit.unitId),
         }),
       ),
     [scopeUnits, unitDataById],

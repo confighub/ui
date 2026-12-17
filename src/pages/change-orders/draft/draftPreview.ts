@@ -166,21 +166,23 @@ export function readUpgradePreview(
       .filter((conflict) => conflictBlocks(conflict.Reason))
       .map((c) => draftKeptValueOf(unitId, c));
     if (kept.length > 0) preview.keptByUnitId.set(unitId, kept);
-    if (item.Error !== undefined || item.ConfigData === undefined || item.ConfigData === '') {
+    if (item.Error !== undefined) {
       preview.undeterminedUnitIds.add(unitId);
       continue;
     }
+    // The server leaves an empty string out of its response: no ConfigData is a Unit left empty.
+    const data = item.ConfigData ?? '';
     const twin = squashedByUnitId.get(unitId);
     if (
       twin === undefined ||
       twin.Error !== undefined ||
       twin.Diff === undefined ||
-      twin.ConfigData !== item.ConfigData
+      (twin.ConfigData ?? '') !== data
     ) {
       preview.undeterminedUnitIds.add(unitId);
       continue;
     }
-    preview.dataByUnitId.set(unitId, item.ConfigData);
+    preview.dataByUnitId.set(unitId, data);
     preview.diffByUnitId.set(unitId, twin.Diff);
   }
   return preview;
@@ -197,7 +199,7 @@ export interface DraftPreviewUnit {
   spaceId: string;
   /** The base Unit it upgrades from; absent for a Unit the variant made for itself. */
   upstreamUnitId: string | undefined;
-  /** Its configuration now. `undefined` or `''` while it has not been read. */
+  /** Its configuration now: `undefined` while it has not been read, `''` when it holds none. */
   data: string | undefined;
 }
 
@@ -608,6 +610,23 @@ export interface DraftPreviewAssembly {
   nothingToCarry: boolean;
   /** In scope and on no stage of the path, in scope order: no outcome, no outlier, no count. */
   outsideStageSpaceIds: string[];
+}
+
+/**
+ * The ranges without the clones that would hold no configuration: the promotion adds no resource
+ * with one. `dataByRevisionId` holds nothing for a Revision not read, whose clone is kept.
+ */
+export function withoutEmptyClones(
+  ranges: readonly DraftUnitRange[],
+  dataByRevisionId: ReadonlyMap<string, string>,
+): DraftUnitRange[] {
+  return ranges.map((range) =>
+    range.cloneSpaceIds.length > 0 &&
+    range.endRevisionId !== undefined &&
+    dataByRevisionId.get(range.endRevisionId) === ''
+      ? { ...range, cloneSpaceIds: [] }
+      : range,
+  );
 }
 
 /**
