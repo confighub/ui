@@ -607,8 +607,8 @@ const chapter11: TourStep[] = [
     // `onConnectStart`/the 'V' handler from whichever node/handle the gesture
     // started on — it is never hardcoded to "must be base" — and flows
     // through to `useCreateVariantMutation`'s `upstreamSpaceId` unchanged.
-    // Opening the composer from dev's handle therefore sets prod's
-    // `Annotations.UpstreamSpaceID` to dev's Space, the same mechanism that
+    // Opening the composer from dev's handle therefore clones prod from dev,
+    // which sets prod's `UpstreamSpaceID` to dev's Space, the same mechanism that
     // already sets it to base's when opened from base's handle.
     //
     // Because prod clones dev's CURRENT units, it also clones dev's own local

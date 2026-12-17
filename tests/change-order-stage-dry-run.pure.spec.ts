@@ -59,6 +59,33 @@ test.describe('summariseDryRun', () => {
     expect(summary.plan).toBe('digest-1');
   });
 
+  test('counts Links copied or archived, and a Space whose only change is to its Links', () => {
+    const withLinks: PromoteResult = {
+      DryRun: true,
+      Spaces: [
+        ...(result.Spaces ?? []),
+        {
+          SpaceID: 's4',
+          SpaceSlug: 'prod-sa',
+          Action: 'Promote',
+          Units: [{ UnitID: 'u5', Slug: 'api', Action: 'Unchanged' }],
+          Links: [
+            { Slug: 'api-to-db', Action: 'Archive', Reason: 'UpstreamLinkArchived' },
+            { Slug: 'api-to-cache', Action: 'Create' },
+            { Slug: 'api-to-queue', Action: 'Unchanged' },
+            { Slug: 'api-to-far', Action: 'Skip', Reason: 'TargetUnitMissing' },
+            { Slug: 'api-to-log', Action: 'Create', Error: { Message: 'refused' } },
+          ],
+        },
+      ],
+    };
+    const summary = summariseDryRun(withLinks);
+    expect(summary.unitCount).toBe(2);
+    // The archive and the copy; not the Link left, the one not copied, or the one that failed.
+    expect(summary.linkCount).toBe(2);
+    expect(summary.spaceCount).toBe(2);
+  });
+
   test('reached leaves out what the dry run could not plan', () => {
     const summary = summariseDryRun(result);
     expect(summary.reached).toBe(3);
@@ -123,6 +150,33 @@ test.describe('dryRunLine', () => {
 
   test('done: the counts, and the reach when it did not reach every Space', () => {
     expect(dryRunLine({ view: done, targetCount: 3, nameOf })).toEqual({ mode: 'done', text: '2 Units in 1 Space would change.', icon: 'none' });
+    const linksOnly = dryRunViewOf(
+      classifyDryRunAnswer({
+        status: 200,
+        body: { Spaces: [{ SpaceID: 's1', SpaceSlug: 'prod-eu', Action: 'Promote', Links: [{ Slug: 'api-to-db', Action: 'Archive' }] }] },
+      }),
+    );
+    expect(dryRunLine({ view: linksOnly, targetCount: 1, nameOf }).text).toBe('1 Link in 1 Space would change.');
+    const both = dryRunViewOf(
+      classifyDryRunAnswer({
+        status: 200,
+        body: {
+          Spaces: [
+            {
+              SpaceID: 's1',
+              SpaceSlug: 'prod-eu',
+              Action: 'Promote',
+              Units: [{ UnitID: 'u1', Slug: 'api', Action: 'Upgrade' }],
+              Links: [
+                { Slug: 'api-to-db', Action: 'Archive' },
+                { Slug: 'api-to-cache', Action: 'Create' },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    expect(dryRunLine({ view: both, targetCount: 1, nameOf }).text).toBe('1 Unit and 2 Links in 1 Space would change.');
     const line = dryRunLine({ view: done, targetCount: 4, nameOf });
     expect(line.fidelity).toBe('coverage-incomplete');
     expect(line.text).toContain('Previewed 3 of 4.');

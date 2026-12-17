@@ -80,6 +80,7 @@ import {
   readPromotionPreview,
   type ChangeOrderChangeSource,
   type ChangeOrderChangesStatus,
+  type PromotionLinkChange,
 } from './changeOrderChanges';
 import type { ChangeOrderChangeGroup, ChangeOrderResourceConflict, ChangeOrderStage } from './changeOrderTypes';
 
@@ -124,14 +125,22 @@ export interface ChangeOrderChangesResult {
    * for a Space that has taken the change, which is read from what was written.
    */
   unplannedReasonBySpaceId: ReadonlyMap<string, string>;
+  /**
+   * The Links the selected stage's dry run would copy into or archive in each of its pending
+   * Spaces (`PromotionPreview.linkChangesBySpaceId`). Empty while loading, and for a Space that
+   * has taken the change: nothing records which Links that promotion copied or archived.
+   */
+  linkChangesBySpaceId: ReadonlyMap<string, readonly PromotionLinkChange[]>;
 }
 
 const EMPTY_REASONS: ReadonlyMap<string, string> = new Map();
+const EMPTY_LINK_CHANGES: ReadonlyMap<string, readonly PromotionLinkChange[]> = new Map();
 
 const LOADING_RESULT: ChangeOrderChangesResult = {
   groups: EMPTY_GROUPS,
   status: 'loading',
   unplannedReasonBySpaceId: EMPTY_REASONS,
+  linkChangesBySpaceId: EMPTY_LINK_CHANGES,
 };
 
 /** The diff of a Unit the promotion leaves as it is. */
@@ -192,6 +201,8 @@ export function useChangeOrderChangesWithStatus(args: UseChangeOrderChangesArgs)
   const [unwrittenUnitIds, setUnwrittenUnitIds] = useState<ReadonlySet<string>>(() => new Set());
   /** Spaces the dry run could not plan, none of whose Units has an answer, with why. */
   const [unplannedSpaceIds, setUnplannedSpaceIds] = useState<ReadonlyMap<string, string>>(() => new Map());
+  /** The Links the dry run would copy or archive, per Space it planned. */
+  const [dryRunLinkChanges, setDryRunLinkChanges] = useState<ReadonlyMap<string, readonly PromotionLinkChange[]>>(() => new Map());
   /** What the dry run refused, per resource. Empty until a dry run reports one. */
   const [dryRunConflictsByUnitId, setDryRunConflictsByUnitId] = useState<
     ReadonlyMap<string, readonly ChangeOrderResourceConflict[]>
@@ -297,6 +308,15 @@ export function useChangeOrderChangesWithStatus(args: UseChangeOrderChangesArgs)
           const next = new Set(prev);
           for (const unitId of preview.unchangedUnitIds) next.add(unitId);
           for (const unitId of [...preview.dataByUnitId.keys(), ...preview.undeterminedUnitIds]) next.delete(unitId);
+          return next;
+        });
+        setDryRunLinkChanges((prev) => {
+          const next = new Map(prev);
+          for (const spaceId of pendingKey.split(',')) {
+            const links = preview.linkChangesBySpaceId.get(spaceId);
+            if (links !== undefined) next.set(spaceId, links);
+            else next.delete(spaceId);
+          }
           return next;
         });
         setUnplannedSpaceIds((prev) => {
@@ -564,10 +584,16 @@ export function useChangeOrderChangesWithStatus(args: UseChangeOrderChangesArgs)
       const reason = unplannedSpaceIds.get(spaceId);
       if (reason !== undefined) unplannedReasonBySpaceId.set(spaceId, reason);
     }
+    const linkChangesBySpaceId = new Map<string, readonly PromotionLinkChange[]>();
+    for (const spaceId of pendingKey === '' ? [] : pendingKey.split(',')) {
+      const links = dryRunLinkChanges.get(spaceId);
+      if (links !== undefined) linkChangesBySpaceId.set(spaceId, links);
+    }
     return {
       groups: result,
       status: changeOrderChangesStatus({ pending: false, dryRunFailed, groups: built }),
       unplannedReasonBySpaceId,
+      linkChangesBySpaceId,
     };
   }, [
     skip,
@@ -584,6 +610,7 @@ export function useChangeOrderChangesWithStatus(args: UseChangeOrderChangesArgs)
     answeredWithNoDataUnitIds,
     unwrittenUnitIds,
     unplannedSpaceIds,
+    dryRunLinkChanges,
     writtenSpaceIds,
     revisionsLoading,
     carryingDataFetching,

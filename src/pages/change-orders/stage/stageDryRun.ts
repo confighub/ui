@@ -22,6 +22,9 @@ import { namesText } from '../components/spaceListLogic';
 /** Unit actions that write nothing to the Unit's configuration. A Mark only moves Tags. */
 const NON_CHANGING_UNIT_ACTIONS: ReadonlySet<string> = new Set(['Mark', 'Unchanged', 'Skip']);
 
+/** Link actions that write: a Link copied from upstream, and a copy archived because its upstream Link was. */
+const CHANGING_LINK_ACTIONS: ReadonlySet<string> = new Set(['Create', 'Archive']);
+
 /** Space actions under which the dry run planned the Space. */
 const PLANNED_SPACE_ACTIONS: ReadonlySet<string> = new Set(['Promote', 'Unchanged', 'Skipped']);
 
@@ -29,15 +32,17 @@ const PLANNED_SPACE_ACTIONS: ReadonlySet<string> = new Set(['Promote', 'Unchange
  * Count what a dry run would change.
  *
  * Units, not Spaces, are what a reader checks a confirmation against. A clone the
- * dry run would make has no id yet and still counts, by its action. A Space counts
- * only when it is promoted AND at least one of its Units would change: a Space whose
- * Units are all marked holds the change already.
+ * dry run would make has no id yet and still counts, by its action. Links copied or
+ * archived change the Space too, and are counted beside the Units. A Space counts
+ * only when it is promoted AND at least one of its Units or Links would change: a
+ * Space whose Units are all marked, and whose Links stay, holds the change already.
  *
  * Failures are worded by `summarisePromote`, Space by Space, so the line and the
  * failure state say the same thing the console says.
  */
 export function summariseDryRun(result: PromoteResult | undefined): DryRunSummary {
   let unitCount = 0;
+  let linkCount = 0;
   let spaceCount = 0;
   let reached = 0;
   const failures: string[] = [];
@@ -55,8 +60,14 @@ export function summariseDryRun(result: PromoteResult | undefined): DryRunSummar
       if (NON_CHANGING_UNIT_ACTIONS.has(unit.Action ?? '')) continue;
       changing += 1;
     }
+    let changingLinks = 0;
+    for (const link of space.Links ?? []) {
+      if (link.Error !== undefined) continue;
+      if (CHANGING_LINK_ACTIONS.has(link.Action ?? '')) changingLinks += 1;
+    }
     unitCount += changing;
-    if (space.Action === 'Promote' && changing > 0) spaceCount += 1;
+    linkCount += changingLinks;
+    if (space.Action === 'Promote' && changing + changingLinks > 0) spaceCount += 1;
 
     const own = summarisePromote({ ...result, Spaces: [space] }).failures;
     if (own.length > 0) {
@@ -67,6 +78,7 @@ export function summariseDryRun(result: PromoteResult | undefined): DryRunSummar
 
   return {
     unitCount,
+    linkCount,
     spaceCount,
     reached,
     failures,
@@ -79,7 +91,7 @@ export function summariseDryRun(result: PromoteResult | undefined): DryRunSummar
 /** The same plan: by its digest when both have one, else by what the box says it writes. */
 export function samePlan(a: DryRunSummary, b: DryRunSummary): boolean {
   if (a.plan !== undefined && b.plan !== undefined) return a.plan === b.plan;
-  return a.unitCount === b.unitCount && a.spaceCount === b.spaceCount && a.reached === b.reached;
+  return a.unitCount === b.unitCount && a.linkCount === b.linkCount && a.spaceCount === b.spaceCount && a.reached === b.reached;
 }
 
 /**
@@ -194,10 +206,11 @@ export function dryRunLine(input: DryRunLineInput): DryRunLine {
       if (summary === undefined) return { mode, text: copy.passed, icon: 'none' };
       const { differently, unknown, uncertain } = oddCounts(input);
       let text: string;
-      if (summary.unitCount === 0) text = copy.passed;
-      else if (differently > 0 || unknown > 0) text = copy.countsOdd(summary.unitCount, summary.spaceCount, differently, unknown);
-      else if (uncertain) text = copy.countsPrefixed(summary.unitCount, summary.spaceCount);
-      else text = copy.counts(summary.unitCount, summary.spaceCount);
+      const changes = { units: summary.unitCount, links: summary.linkCount };
+      if (summary.unitCount === 0 && summary.linkCount === 0) text = copy.passed;
+      else if (differently > 0 || unknown > 0) text = copy.countsOdd(changes, summary.spaceCount, differently, unknown);
+      else if (uncertain) text = copy.countsPrefixed(changes, summary.spaceCount);
+      else text = copy.counts(changes, summary.spaceCount);
       const incomplete = summary.reached < targetCount;
       if (incomplete) text = `${text} ${copy.reach(summary.reached, targetCount)}`;
       return {

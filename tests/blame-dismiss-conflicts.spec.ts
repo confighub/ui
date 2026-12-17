@@ -39,13 +39,10 @@ type UnitResponse = {
     ValidationErrors?: Record<string, boolean>;
     HeadRevisionNum: number;
     Conflicts?: { Reason: string; Path?: string }[];
-    PathAnnotations?: {
-      PathAnnotationMap?: Record<string, Record<string, Record<string, string>>>;
-    }[];
   };
 };
 
-test.describe('Blame tab: dismissing a conflict for good', () => {
+test.describe('Blame tab: dismissing a conflict', () => {
   let spaceId = '';
   let baseId = '';
   let variantId = '';
@@ -128,7 +125,7 @@ test.describe('Blame tab: dismissing a conflict for good', () => {
     }
   });
 
-  test('a conflict dismissed for good stays dismissed when the next merge reports it', async ({
+  test('a dismissed conflict leaves the outstanding set, and the next merge reports it again', async ({
     page,
   }) => {
     await page.goto(unitBlameHref(spaceId, variantId, 'spec.replicas'));
@@ -144,60 +141,17 @@ test.describe('Blame tab: dismissing a conflict for good', () => {
     await blame.getByRole('button', { name: 'Dismiss conflicts', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Dismiss conflicts' });
     await expect(dialog.getByTestId('dismiss-conflicts-list')).toContainText('spec.replicas');
-    await dialog
-      .getByRole('checkbox', { name: 'Also dismiss them whenever a later merge reports them' })
-      .check();
     await dialog.getByRole('button', { name: 'Dismiss', exact: true }).click();
-    await expect(
-      page.getByText('Dismissed 1 conflict, and later merges will dismiss them too'),
-    ).toBeVisible();
+    await expect(page.getByText('Dismissed 1 conflict', { exact: true })).toBeVisible();
 
-    // Recorded on the Unit, and applied by the next merge that reports the same conflict.
-    let unit = (await variant()).Unit;
-    expect(unit.Conflicts ?? []).toEqual([]);
-    const dismissals = (unit.PathAnnotations ?? []).flatMap((entry) =>
-      Object.values(entry.PathAnnotationMap ?? {}).map(
-        (annotations) => annotations.ConflictDismissal,
-      ),
-    );
-    expect(dismissals.filter(Boolean)).toHaveLength(1);
+    const before = (await variant()).Unit;
+    expect(before.Conflicts ?? []).toEqual([]);
 
+    // Dismissing is about the conflicts outstanding now: the next merge that withholds the
+    // base's replica count reports it again.
     await setData(baseId, 11);
-    const before = unit.HeadRevisionNum;
     await upgrade();
-    unit = (await variant()).Unit;
-    expect(unit.Conflicts ?? []).toEqual([]);
-    expect(unit.HeadRevisionNum).toBe(before + 2);
-
-    // The row is flagged, and the field's drawer says what is dismissed there and where.
-    // A reload starts the app again, and the blame waits for that start: on a busy CI worker it
-    // has taken longer than an assertion waits by default, as the first load above can.
-    await page.reload();
-    const dismissedRow = blame.getByRole('row').filter({ hasText: 'spec.replicas' });
-    await expect(dismissedRow.getByText('Conflicts dismissed', { exact: true })).toBeVisible({
-      timeout: 20000,
-    });
-    await dismissedRow.getByRole('gridcell').nth(2).click();
-    const drawerLine = page.getByText(
-      /^(Guarded by guard Override(=\w+)?|Subtracted), at spec\.replicas$/,
-    );
-    await expect(drawerLine).toBeVisible();
-    await page.keyboard.press('Escape');
-
-    // Undismissed, the next merge reports the conflict again.
-    await dismissedRow.getByRole('checkbox').check();
-    await page.keyboard.press('Escape');
-    await blame.getByRole('button', { name: 'Undismiss conflicts', exact: true }).click();
-    const undismiss = page.getByRole('dialog', { name: 'Undismiss conflicts' });
-    await expect(undismiss.getByTestId('undismiss-conflicts-list')).toContainText(
-      'spec.replicas',
-    );
-    await undismiss.getByRole('button', { name: 'Undismiss', exact: true }).click();
-    await expect(page.getByText(/^Removed 1 conflict dismissal;/)).toBeVisible();
-
-    await setData(baseId, 12);
-    await upgrade();
-    unit = (await variant()).Unit;
+    const unit = (await variant()).Unit;
     expect((unit.Conflicts ?? []).map((conflict) => conflict.Path)).toEqual(['spec.replicas']);
   });
 });

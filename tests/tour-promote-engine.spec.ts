@@ -78,7 +78,7 @@ test.describe('tour engine regression — change-and-promote chapter 8, driven t
       space: {
         Slug: devSlug,
         ComponentID: (await api.createComponent(APP_LABEL)).ComponentID, Labels: { Owner: 'E2E', Variant: 'dev' },
-        Annotations: { UpstreamSpaceID: baseSpaceId },
+        UpstreamSpaceID: baseSpaceId,
       },
     });
     devSpaceId = (devSpace as { SpaceID: string }).SpaceID;

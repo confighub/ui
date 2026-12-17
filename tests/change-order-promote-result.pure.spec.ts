@@ -88,6 +88,27 @@ test('a Space whose only change archives Links counts as written', () => {
   });
   expect(summary.failures).toEqual([]);
   expect(summary.writtenSpaceCount).toBe(1);
+  expect(summary.linkChanges).toEqual({ copied: 0, archived: 1 });
+});
+
+test('the Links a promotion copied and archived are counted, and not one that failed or stayed', () => {
+  const summary = summarisePromote({
+    Spaces: [
+      {
+        SpaceID: 'dev-1',
+        SpaceSlug: 'dev',
+        Action: 'Promote',
+        Links: [
+          { Action: 'Archive', Slug: 'app-to-config', Reason: 'UpstreamLinkArchived' },
+          { Action: 'Create', Slug: 'app-to-db' },
+          { Action: 'Create', Slug: 'app-to-cache' },
+          { Action: 'Create', Slug: 'app-to-queue', Error: { Message: 'refused' } },
+          { Action: 'Unchanged', Slug: 'app-to-log' },
+        ],
+      },
+    ],
+  });
+  expect(summary.linkChanges).toEqual({ copied: 2, archived: 1 });
 });
 
 test('a 207 is told apart from a failure: what landed is named as landed', () => {
@@ -744,6 +765,15 @@ test('promoteAndRelease reports a failed release as failed, even after a promote
   expect(result.didNothing).toBeUndefined();
   expect(result.promoteLeg?.didNothing).toBe(true);
   expect(promoteAnnouncement('dev', result)).toBe(failedRelease.message);
+});
+
+test('a promotion that copied or archived Links says so after it says it promoted', () => {
+  expect(promoteAnnouncement('prod', { ok: true, message: '', linkChanges: { copied: 0, archived: 2 } })).toBe('Promoted to prod. Archived 2 Links.');
+  expect(promoteAnnouncement('prod', { ok: true, message: '', linkChanges: { copied: 1, archived: 1 } })).toBe(
+    'Promoted to prod. Copied 1 Link and archived 1 Link.',
+  );
+  const released = promoteAndReleaseResult({ ok: true, message: '', linkChanges: { copied: 1, archived: 0 } }, { ok: true, message: '' });
+  expect(promoteAnnouncement('prod', released)).toBe('Promoted to prod. Copied 1 Link.');
 });
 
 test('promoteAndRelease after a promote that wrote is the release result', () => {

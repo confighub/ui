@@ -24,6 +24,7 @@ import LinkIcon from '@mui/icons-material/Link';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import PolicyIcon from '@mui/icons-material/Policy';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
+import InboxOutlinedIcon from '@mui/icons-material/InboxOutlined';
 import RocketLaunchIcon from '@mui/icons-material/RocketLaunch';
 import SchemaIcon from '@mui/icons-material/Schema';
 import SearchIcon from '@mui/icons-material/Search';
@@ -75,6 +76,7 @@ const KIND_ICON: Record<CrumbKind, React.ComponentType<SvgIconProps>> = {
   channel: ForumOutlinedIcon,
   serviceAccount: SmartToyOutlinedIcon,
   auditLog: ReceiptLongOutlinedIcon,
+  inbox: InboxOutlinedIcon,
 };
 
 const KIND_NAME: Record<CrumbKind, string> = {
@@ -97,6 +99,7 @@ const KIND_NAME: Record<CrumbKind, string> = {
   channel: 'Channel',
   serviceAccount: 'Service account',
   auditLog: 'Audit log',
+  inbox: 'Inbox',
 };
 
 /** The widest a crumb that is not the page on screen grows, so one long name cannot fill the bar. */

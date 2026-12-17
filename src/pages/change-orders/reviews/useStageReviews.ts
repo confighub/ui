@@ -41,8 +41,10 @@ import { useUserInfo } from '@/components/authenticated-context/AuthenticatedCon
 import { useListUsersByIdChunkedQuery } from '@/hooks/chunkedQueriesApi';
 import { inClause } from '@/hooks/inClauseChunks';
 import { usePolling } from '@/hooks/usePolling';
+import { useAppDispatch } from '@/hooks/useApp';
 import { getApiErrorMessage } from '@/utility/error-functions';
 import {
+  confighubApi,
   useListGroupsQuery,
   useListSpacesQuery,
   type AttestationRead,
@@ -483,6 +485,7 @@ export function useGateReviews(detail: ChangeOrderDetail, gates: readonly Review
   /** Records revoked on this page, until the list is read again: a retry must not revoke them twice. */
   const revokedInSession = useRef(new Set<string>());
   const { records, refetch } = data;
+  const dispatch = useAppDispatch();
 
   /**
    * The records again, THEN the server verdicts, so the count and the decisions move
@@ -497,6 +500,14 @@ export function useGateReviews(detail: ChangeOrderDetail, gates: readonly Review
       // The next poll reads them.
     }
   }, [refetch, refetchDryRuns]);
+  /*
+   * The inbox, whose count in the top bar a decision changes, is read again only once the
+   * decision is complete. The inbox pane reports the decision when submit returns; a list read
+   * before that drops the review from under the pane before it can say what was recorded.
+   */
+  const readInboxAgain = useCallback(() => {
+    dispatch(confighubApi.util.invalidateTags(['InboxItem']));
+  }, [dispatch]);
   /**
    * The server's fresh verdicts, for the page to word its result from. False when they
    * did not arrive in time or could not be read, and the page then says so.
@@ -592,9 +603,10 @@ export function useGateReviews(detail: ChangeOrderDetail, gates: readonly Review
           refreshServerGates().catch(() => undefined);
         }
         setIsSubmitting(false);
+        if (wrote) readInboxAgain();
       }
     },
-    [summary, changeOrderId, types, records, rereadRecords, awaitVerdicts, refreshServerGates],
+    [summary, changeOrderId, types, records, rereadRecords, awaitVerdicts, refreshServerGates, readInboxAgain],
   );
 
   /*
@@ -635,8 +647,9 @@ export function useGateReviews(detail: ChangeOrderDetail, gates: readonly Review
         refreshServerGates().catch(() => undefined);
       }
       setIsSubmitting(false);
+      if (wrote) readInboxAgain();
     }
-  }, [summary, changeOrderId, records, rereadRecords, awaitVerdicts, refreshServerGates]);
+  }, [summary, changeOrderId, records, rereadRecords, awaitVerdicts, refreshServerGates, readInboxAgain]);
 
   // Review requests: a merge PATCH of the whole list, with the Version; once more on a 409;
   // a 403 hides the action (and never sends the page to /access-denied).

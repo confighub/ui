@@ -150,7 +150,6 @@ export function useCreateDownstreamsMutation(): UseCreateDownstreamsMutationResu
           variantLabels: `Variant=${variantName}`,
           body: {
             Annotations: {
-              UpstreamSpaceID: upstreamSpaceId,
               TargetID: targetId,
             },
             // The clone's Units are released to their Space's release Target.

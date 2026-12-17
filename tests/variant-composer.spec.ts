@@ -170,7 +170,7 @@ test.describe('inline variant composer', () => {
       if (newSpaceId) {
         const created = await api.getSpaceById(newSpaceId);
         expect(created.Labels?.Variant).toBe(variantName);
-        expect(created.Annotations?.UpstreamSpaceID).toBe(parentId);
+        expect(created.UpstreamSpaceID).toBe(parentId);
         await api.deleteSpace(newSpaceId, true);
       }
     } finally {

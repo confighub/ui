@@ -28,7 +28,8 @@ export type CrumbKind =
   | 'resource'
   | 'channel'
   | 'serviceAccount'
-  | 'auditLog';
+  | 'auditLog'
+  | 'inbox';
 
 /** A page, as its route describes it from the address alone. */
 export interface PageCrumb {

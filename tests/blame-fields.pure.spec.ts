@@ -12,7 +12,7 @@ import {
   blameActionApplies,
   blameFlagMeta,
   blameRows,
-  conflictDismissalText,
+  conflictDescriptions,
   conflictGuardsToClear,
   conflictSelectors,
   filterBlameRows,
@@ -26,10 +26,8 @@ import {
   originUnitLabel,
   overrideGuardRequest,
   ownGuards,
-  permanentDismissalSelectors,
   setInThisUnit,
   setValueRequest,
-  undismissSelectors,
   validationSummary,
 } from '../src/pages/unit-detail/components/blame/blameFields';
 import {
@@ -406,14 +404,14 @@ test('conflicts are selected by resource type, name and path, once each', () => 
   expect(blameActionApplies.conflicts([replicas])).toBe(true);
 });
 
-test('a permanent dismissal names the reason, and a guarded conflict every guard that withheld it', () => {
+test('a conflict to dismiss is listed by its reason, and a guarded one with every guard that withheld it', () => {
   const guarded: BlameField = {
     ...replicas,
     ResourceName: 'prod/web',
     Conflicts: [
       {
         Reason: 'Guarded',
-        // As the upstream named the resource; the dismissal is recorded on this Unit's.
+        // As the upstream named the resource; the list names this Unit's.
         Resource: { ResourceType: DEPLOYMENT, ResourceName: 'confighubplaceholder/web' },
         Path: 'spec.replicas',
         Guard: { Key: 'owner', Value: 'platform' },
@@ -425,7 +423,7 @@ test('a permanent dismissal names the reason, and a guarded conflict every guard
       { Reason: 'ProtectedPath', Path: 'spec.replicas' },
     ],
   };
-  expect(permanentDismissalSelectors([guarded, guarded, namespace])).toEqual([
+  expect(conflictDescriptions([guarded, guarded, namespace])).toEqual([
     {
       ResourceType: DEPLOYMENT,
       ResourceName: 'prod/web',
@@ -448,7 +446,7 @@ test('a permanent dismissal names the reason, and a guarded conflict every guard
       { Reason: 'Guarded', Path: 'spec.replicas', Guard: { Key: 'owner', Value: 'platform' } },
     ],
   };
-  expect(permanentDismissalSelectors([legacy])[0].Guards).toEqual(['owner=platform']);
+  expect(conflictDescriptions([legacy])[0].Guards).toEqual(['owner=platform']);
 });
 
 test('applying conflicts is cleared for the guards on their fields and the guards that withheld them', () => {
@@ -527,65 +525,6 @@ test('applying conflicts is cleared for the guards on their fields and the guard
   ]);
   // A guarded field with no conflict is not applied, so needs nothing.
   expect(conflictGuardsToClear([namespace])).toEqual([]);
-});
-
-test('a recorded dismissal reads as what it dismisses and where it is recorded', () => {
-  expect(conflictDismissalText({ Reason: 'Subtracted', Path: 'spec.replicas' })).toBe(
-    'Subtracted, at spec.replicas',
-  );
-  expect(
-    conflictDismissalText({
-      Reason: 'Guarded',
-      Guard: 'owner',
-      GuardValue: 'platform',
-      Path: 'spec.template.spec.containers.*.image',
-    }),
-  ).toBe('Guarded by guard owner=platform, at spec.template.spec.containers.*.image');
-  expect(conflictDismissalText({ Reason: 'DeleteShadowed' })).toBe(
-    'DeleteShadowed, on the resource as a whole',
-  );
-});
-
-test('undismissing names each recorded dismissal where it is recorded, once', () => {
-  const dismissed: BlameField = {
-    ...replicas,
-    ResourceName: 'prod/web',
-    ConflictDismissals: [
-      { Reason: 'Subtracted', Path: 'spec.replicas' },
-      { Reason: 'Guarded', Guard: 'owner', Path: 'spec.replicas' },
-    ],
-  };
-  const resourceRow: BlameField = {
-    ...deployment,
-    ResourceName: 'prod/web',
-    ConflictDismissals: [{ Reason: 'DeleteShadowed' }],
-  };
-  expect(undismissSelectors([dismissed, dismissed, resourceRow, namespace])).toEqual([
-    {
-      ResourceType: DEPLOYMENT,
-      ResourceName: 'prod/web',
-      Path: 'spec.replicas',
-      Reason: 'Subtracted',
-      Guards: undefined,
-    },
-    {
-      ResourceType: DEPLOYMENT,
-      ResourceName: 'prod/web',
-      Path: 'spec.replicas',
-      Reason: 'Guarded',
-      Guards: ['owner'],
-    },
-    // No path: the one on the resource as a whole.
-    {
-      ResourceType: DEPLOYMENT,
-      ResourceName: 'prod/web',
-      Path: '',
-      Reason: 'DeleteShadowed',
-      Guards: undefined,
-    },
-  ]);
-  expect(blameActionApplies.undismiss([namespace])).toBe(false);
-  expect(blameActionApplies.undismiss([dismissed])).toBe(true);
 });
 
 test('set value runs set-path on the field, narrowed to its resource', () => {

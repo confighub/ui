@@ -35,7 +35,7 @@
  *     whether it goes through it.
  */
 
-import type { ConfigDiff, MutationConflict, PathChange, PromoteResult, ResourceInfo } from '@confighub/rtk-query';
+import type { ConfigDiff, MutationConflict, PathChange, PromoteLinkResult, PromoteResult, ResourceInfo } from '@confighub/rtk-query';
 
 import { PLACEHOLDER_RESOURCE_TYPE, segmentLabel } from '../../../../components/config-diff/configDiffTree';
 import { parseUnitDataStructured, resourceIdentitiesOf } from '../configParser';
@@ -127,6 +127,17 @@ export function resourceConflictOf(conflict: MutationConflict): ChangeOrderResou
   };
 }
 
+/** A Link a promotion would copy into a Space, or archive there. */
+export interface PromotionLinkChange {
+  /** The Link's slug: the copy's for an archive, the upstream Link's for a copy. */
+  slug: string;
+  action: 'Create' | 'Archive';
+  /** The server's reason code: `UpstreamLinkArchived` or `UpstreamLinkDeleted` for an archive. */
+  reason?: string;
+  /** Why, in the server's words: for an archive, that the Link it was copied from is archived or deleted. */
+  message?: string;
+}
+
 /** What a promote dry run says it would do to each Unit, in the shape the stage tree reads. */
 export interface PromotionPreview {
   /** The configuration each Unit the promotion writes would hold. */
@@ -164,6 +175,11 @@ export interface StagePromotionPreview extends PromotionPreview {
    * is a different answer, and only the cause tells the two apart.
    */
   unplannedReasonBySpaceId: Map<string, string>;
+  /**
+   * The Links the promotion would copy or archive, per Space, in the server's order. A Space
+   * with none has no entry. Copies and archives change the Space as its Units' writes do.
+   */
+  linkChangesBySpaceId: Map<string, PromotionLinkChange[]>;
 }
 
 /**
@@ -193,6 +209,7 @@ export function readPromotionPreview(result: PromoteResult | undefined): StagePr
     unchangedUnitIds: new Set(),
     undeterminedUnitIds: new Set(),
     undeterminedSpaceIds: new Set(),
+    linkChangesBySpaceId: new Map(),
     unplannedReasonBySpaceId: new Map(),
   };
   for (const space of result?.Spaces ?? []) {
@@ -200,6 +217,8 @@ export function readPromotionPreview(result: PromoteResult | undefined): StagePr
       preview.undeterminedSpaceIds.add(space.SpaceID);
       preview.unplannedReasonBySpaceId.set(space.SpaceID, space.Reason || space.Action || 'Failed');
     }
+    const linkChanges = space.SpaceID === undefined ? [] : linkChangesOf(space.Links ?? []);
+    if (space.SpaceID !== undefined && linkChanges.length > 0) preview.linkChangesBySpaceId.set(space.SpaceID, linkChanges);
     for (const unit of space.Units ?? []) {
       const unitId = unit.UnitID;
       // A clone the dry run would make has no id yet, and no current Unit to stand beside.
@@ -219,6 +238,21 @@ export function readPromotionPreview(result: PromoteResult | undefined): StagePr
     }
   }
   return preview;
+}
+
+/** The Links of a Space's result that the promotion copies or archives. One that failed is reported as a failure instead. */
+function linkChangesOf(links: readonly PromoteLinkResult[]): PromotionLinkChange[] {
+  const changes: PromotionLinkChange[] = [];
+  for (const link of links) {
+    if (link.Error !== undefined || (link.Action !== 'Create' && link.Action !== 'Archive')) continue;
+    changes.push({
+      slug: link.Slug ?? '',
+      action: link.Action,
+      ...(link.Reason === undefined || link.Reason === '' ? {} : { reason: link.Reason }),
+      ...(link.Message === undefined || link.Message === '' ? {} : { message: link.Message }),
+    });
+  }
+  return changes;
 }
 
 /** The resource type of each document of a payload, in document order. */

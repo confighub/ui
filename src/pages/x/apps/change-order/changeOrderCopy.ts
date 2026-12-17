@@ -823,6 +823,17 @@ export const changeOrderCopy = {
   /** Announced when a promote succeeded and wrote something. */
   promotedTo: (stageId: string) => `Promoted to ${stageId}.`,
   /**
+   * Said after `promotedTo` when the promotion also copied Links from upstream or archived
+   * copies whose upstream Link was archived or deleted: those change the Spaces too.
+   */
+  promotedLinks: (copied: number, archived: number) => {
+    const links = (n: number) => `${n} ${n === 1 ? 'Link' : 'Links'}`;
+    const parts = [...(copied > 0 ? [`copied ${links(copied)}`] : []), ...(archived > 0 ? [`archived ${links(archived)}`] : [])];
+    if (parts.length === 0) return '';
+    const text = parts.join(' and ');
+    return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+  },
+  /**
    * Announced when a promote succeeded and wrote NOTHING. Deliberately not the
    * same sentence: telling a reader their change shipped when no Space was
    * touched is the failure `didNothing` exists to prevent.

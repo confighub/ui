@@ -29,10 +29,12 @@ const TargetOverviewPage = lazy(() => import('./pages/target-overview/TargetOver
 const DeliveryPage = lazy(() => import('./pages/delivery/DeliveryPage'));
 const ServiceAccountsPage = lazy(() => import('./pages/service-accounts/ServiceAccountsPage'));
 const AuditLogPage = lazy(() => import('./pages/audit-log/AuditLogPage'));
+const InboxPage = lazy(() => import('./pages/inbox/InboxPage'));
 const ChannelsPage = lazy(() => import('./pages/channels/ChannelsPage'));
 const ChangeOrdersOldRouteRedirect = lazy(() => import('./pages/change-orders/OldRouteRedirect'));
 const ChangeSetsPage = lazy(() => import('./pages/change-sets/ChangeSetsPage'));
 const ViewExplorerPage = lazy(() => import('./pages/x/view-explorer/ViewExplorerPage'));
+const ConfigColumnsPage = lazy(() => import('./pages/x/config-columns/ConfigColumnsPage'));
 const ResourceExplorerPage = lazy(
   () => import('./pages/x/resource-explorer/ResourceExplorerPage'),
 );
@@ -263,6 +265,15 @@ const routes = [
         ),
       },
       {
+        path: '/inbox',
+        handle: { crumb: crumbs.inbox },
+        element: (
+          <Suspense fallback={<Loader isLoading={true} />}>
+            <InboxPage />
+          </Suspense>
+        ),
+      },
+      {
         path: '/audit-log',
         handle: { crumb: crumbs.auditLog },
         element: (
@@ -305,6 +316,15 @@ const routes = [
         element: (
           <Suspense fallback={<Loader isLoading={true} />}>
             <ViewExplorerPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: '/x/config',
+        handle: { crumb: crumbs.configColumns },
+        element: (
+          <Suspense fallback={<Loader isLoading={true} />}>
+            <ConfigColumnsPage />
           </Suspense>
         ),
       },

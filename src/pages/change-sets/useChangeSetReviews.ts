@@ -12,9 +12,10 @@
 
 import { useCallback, useMemo, useState } from 'react';
 
-import { useListUsersQuery } from '@confighub/rtk-query';
+import { confighubApi, useListUsersQuery } from '@confighub/rtk-query';
 
 import { authFetch } from '@/auth/session';
+import { useAppDispatch } from '@/hooks/useApp';
 import { isBotUser } from '@/utility/bot-users';
 import { useUserInfo } from '@/components/authenticated-context/AuthenticatedContext';
 import { useListUsersByIdChunkedQuery } from '@/hooks/chunkedQueriesApi';
@@ -112,6 +113,9 @@ export function useChangeSetReviews(detail: ChangeSetDetail): UseChangeSetReview
   const version = detail.changeSet?.Version;
   const { changedSpaceIds, changedUnitIds } = detail;
   const refetchRevocations = revocations.refetch;
+  const dispatch = useAppDispatch();
+  // A decision changes what waits for the viewer, and these writes bypass RTK: the inbox reads again.
+  const readInboxAgain = useCallback(() => dispatch(confighubApi.util.invalidateTags(['InboxItem'])), [dispatch]);
 
   const record = useCallback(
     async (result: ReviewChoice, note: string): Promise<RecordOutcome> => {
@@ -121,11 +125,12 @@ export function useChangeSetReviews(detail: ChangeSetDetail): UseChangeSetReview
         changeSetAttestRequest({ changeSetId, spaceIds: changedSpaceIds, unitIds: changedUnitIds, result, note }),
       );
       refetch();
+      readInboxAgain();
       if ('error' in answer) return { ok: false, message: answer.error };
       const errors = (answer.result.Spaces ?? []).flatMap((space) => (space.Error?.Message ? [`${space.SpaceSlug}: ${space.Error.Message}`] : []));
       return errors.length === 0 ? { ok: true } : { ok: false, message: errors.join('\n') };
     },
-    [changeSetId, changedSpaceIds, changedUnitIds, refetch],
+    [changeSetId, changedSpaceIds, changedUnitIds, refetch, readInboxAgain],
   );
 
   const withdraw = useCallback(
@@ -137,10 +142,11 @@ export function useChangeSetReviews(detail: ChangeSetDetail): UseChangeSetReview
         return { ok: false, message: error instanceof Error ? error.message : 'The decision could not be withdrawn.' };
       } finally {
         refetch();
+        readInboxAgain();
         if (attestationIds.length > 0) void refetchRevocations();
       }
     },
-    [refetch, refetchRevocations, attestationIds.length],
+    [refetch, refetchRevocations, attestationIds.length, readInboxAgain],
   );
 
   const changeRequests = useCallback(

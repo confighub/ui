@@ -39,7 +39,7 @@ export interface DraftBases {
 export function useDraftBases(): DraftBases {
   const spacesRead = useListSpacesQuery({
     where: 'ComponentID IS NOT NULL',
-    select: 'SpaceID,Slug,ComponentID,UpstreamSpaceID,Annotations',
+    select: 'SpaceID,Slug,ComponentID,UpstreamSpaceID',
   });
   const componentsRead = useListComponentsQuery({ select: 'ComponentID,Slug,DisplayName' });
 

@@ -73,6 +73,8 @@ export interface ChangeOrderActionResult {
   planStale?: boolean;
   /** Which action produced this result, so a release failure is not worded as a promote failure. */
   action?: 'promote' | 'release';
+  /** On a promote that succeeded: the Links it copied and archived, when it did either. */
+  linkChanges?: PromoteLinkChanges;
   /**
    * Every failed item, by the Space it failed in, for a caller that lists them
    * rather than quoting `message`. Absent when nothing failed item by item: a
@@ -222,6 +224,12 @@ export interface PromoteFailureItem {
   message: string;
 }
 
+/** How many Links a promotion copied and archived. */
+export interface PromoteLinkChanges {
+  copied: number;
+  archived: number;
+}
+
 /** What one promote response says happened, item by item. */
 export interface PromoteSummary {
   /** One sentence per failed Space, resource or link, in the order reported. */
@@ -230,6 +238,8 @@ export interface PromoteSummary {
   failuresBySpace: PromoteFailureItem[];
   /** Spaces the promotion actually wrote something into. */
   writtenSpaceCount: number;
+  /** Links the promotion copied from upstream, and copies it archived because their upstream Link was archived or deleted. */
+  linkChanges: PromoteLinkChanges;
   /**
    * A Space is outside the change order's scope, so no run reaches it.
    *
@@ -290,6 +300,7 @@ export function summarisePromote(result: PromoteResult | undefined): PromoteSumm
   let writtenSpaceCount = 0;
   let reachedSpaceCount = 0;
   let outOfScopeSpace = false;
+  const linkChanges: PromoteLinkChanges = { copied: 0, archived: 0 };
 
   for (const space of result?.Spaces ?? []) {
     /*
@@ -339,7 +350,11 @@ export function summarisePromote(result: PromoteResult | undefined): PromoteSumm
           ...(link.Slug ? { linkSlug: link.Slug } : {}),
           message: link.Error?.Message ?? '',
         });
-      } else if (WRITING_LINK_ACTIONS.has(link.Action ?? '')) wrote = true;
+      } else if (WRITING_LINK_ACTIONS.has(link.Action ?? '')) {
+        wrote = true;
+        if (link.Action === 'Create') linkChanges.copied += 1;
+        else linkChanges.archived += 1;
+      }
     }
 
     // Planned AND landed. A Space whose every write failed took none of the
@@ -347,7 +362,7 @@ export function summarisePromote(result: PromoteResult | undefined): PromoteSumm
     if (space.Action === 'Promote' && wrote) writtenSpaceCount += 1;
   }
 
-  return { failures, failuresBySpace, writtenSpaceCount, reachedSpaceCount, outOfScopeSpace };
+  return { failures, failuresBySpace, writtenSpaceCount, linkChanges, reachedSpaceCount, outOfScopeSpace };
 }
 
 /** The text, or `null` when there is none: an empty reason names nothing. */
@@ -570,7 +585,12 @@ export function promoteAndReleaseResult(
  */
 export function promoteAnnouncement(stageId: string, result: ChangeOrderActionResult): string {
   if (result.didNothing === true) return changeOrderCopy.nothingToPromote(stageId);
-  if (result.ok) return changeOrderCopy.promotedTo(stageId);
+  if (result.ok) {
+    // After a promote and release, what the promote did is on its leg.
+    const linkChanges = result.linkChanges ?? result.promoteLeg?.linkChanges;
+    const links = linkChanges === undefined ? '' : changeOrderCopy.promotedLinks(linkChanges.copied, linkChanges.archived);
+    return links === '' ? changeOrderCopy.promotedTo(stageId) : `${changeOrderCopy.promotedTo(stageId)} ${links}`;
+  }
   return result.message;
 }
 
@@ -885,7 +905,8 @@ export function useChangeOrderActions(args: UseChangeOrderActionsArgs): ChangeOr
         // Every variant already had the change, so the promotion succeeded and
         // wrote nothing. Saying "Promoted" here would report a write.
         if (summary.writtenSpaceCount === 0) return NOTHING_TO_DO;
-        return OK;
+        const { copied, archived } = summary.linkChanges;
+        return copied + archived > 0 ? { ...OK, linkChanges: summary.linkChanges } : OK;
       } catch (error) {
         const status = statusOf(error);
         const gatesHolding = status === 409 ? promoteGatesHolding(promoteResultOf(error)) : null;

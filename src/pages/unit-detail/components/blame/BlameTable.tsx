@@ -78,7 +78,7 @@ import {
   blameActionApplies,
   blameResources,
   blameRows,
-  conflictDismissalText,
+  conflictDescriptions,
   conflictGuardsToClear,
   conflictSelectors,
   filterBlameRows,
@@ -93,10 +93,8 @@ import {
   originUnitLabel,
   overrideGuardRequest,
   ownGuards,
-  permanentDismissalSelectors,
   setInThisUnit,
   setValueRequest,
-  undismissSelectors,
 } from './blameFields';
 
 dayjs.extend(relativeTime);
@@ -375,7 +373,6 @@ type DialogKind =
   | 'makeLocal'
   | 'applyConflicts'
   | 'dismissConflicts'
-  | 'undismissConflicts'
   | 'setValue';
 
 /** The Blame tab: what set each field of the Unit, and actions on the fields selected. */
@@ -496,48 +493,20 @@ export const BlameTable = ({ spaceId, unitId, initialPath = '' }: BlameTableProp
     }
   };
 
-  const onDismissConflicts = async (permanent: boolean) => {
-    try {
-      const result = await resolveConflicts({
-        spaceId,
-        unitId,
-        unitConflictsRequest: permanent
-          ? {
-              Action: 'Dismiss',
-              Permanent: true,
-              Select: permanentDismissalSelectors(selectedFields),
-              ChangeSetID: changeSetId,
-            }
-          : {
-              Action: 'Dismiss',
-              Select: conflictSelectors(selectedFields),
-              ChangeSetID: changeSetId,
-            },
-      }).unwrap();
-      const dismissed = `Dismissed ${result.Dismissed ?? 0} conflict${result.Dismissed === 1 ? '' : 's'}`;
-      done(permanent ? `${dismissed}, and later merges will dismiss them too` : dismissed);
-    } catch (err) {
-      failed(err, 'Failed to dismiss the conflicts');
-    }
-  };
-
-  const onUndismissConflicts = async () => {
+  const onDismissConflicts = async () => {
     try {
       const result = await resolveConflicts({
         spaceId,
         unitId,
         unitConflictsRequest: {
-          Action: 'Undismiss',
-          Select: undismissSelectors(selectedFields),
+          Action: 'Dismiss',
+          Select: conflictSelectors(selectedFields),
           ChangeSetID: changeSetId,
         },
       }).unwrap();
-      const removed = result.Removed ?? 0;
-      done(
-        `Removed ${removed} conflict dismissal${removed === 1 ? '' : 's'}; later merges will report those conflicts again`,
-      );
+      done(`Dismissed ${result.Dismissed ?? 0} conflict${result.Dismissed === 1 ? '' : 's'}`);
     } catch (err) {
-      failed(err, 'Failed to undismiss the conflicts');
+      failed(err, 'Failed to dismiss the conflicts');
     }
   };
 
@@ -612,13 +581,6 @@ export const BlameTable = ({ spaceId, unitId, initialPath = '' }: BlameTableProp
         onClick={() => setDialog('dismissConflicts')}
       >
         Dismiss conflicts
-      </Button>
-      <Button
-        size='small'
-        disabled={blocked || !blameActionApplies.undismiss(selectedFields)}
-        onClick={() => setDialog('undismissConflicts')}
-      >
-        Undismiss conflicts
       </Button>
       <Button
         size='small'
@@ -870,16 +832,9 @@ export const BlameTable = ({ spaceId, unitId, initialPath = '' }: BlameTableProp
       <DismissConflictsDialog
         open={dialog === 'dismissConflicts'}
         busy={busy}
-        conflicts={permanentDismissalSelectors(selectedFields)}
+        conflicts={conflictDescriptions(selectedFields)}
         onClose={() => setDialog('')}
         onSubmit={onDismissConflicts}
-      />
-      <UndismissConflictsDialog
-        open={dialog === 'undismissConflicts'}
-        busy={busy}
-        fields={selectedFields}
-        onClose={() => setDialog('')}
-        onSubmit={onUndismissConflicts}
       />
       <SetValueDialog
         open={dialog === 'setValue'}
@@ -1276,8 +1231,7 @@ const ApplyConflictsDialog = ({
 };
 
 /**
- * Dismissing drops the selected conflicts. Checked, it also records them on the Unit, so that a
- * later merge reporting the same conflict leaves it dismissed rather than outstanding.
+ * Dismissing drops the selected conflicts without changing the configuration data.
  */
 const DismissConflictsDialog = ({
   open,
@@ -1290,17 +1244,13 @@ const DismissConflictsDialog = ({
   busy: boolean;
   conflicts: UnitConflictSelector[];
   onClose: () => void;
-  onSubmit: (permanent: boolean) => void;
+  onSubmit: () => void;
 }) => {
-  const [permanent, setPermanent] = useState(false);
-  useEffect(() => {
-    if (open) setPermanent(false);
-  }, [open]);
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth='md'>
       <DialogTitle>Dismiss conflicts</DialogTitle>
       <DialogContent>
-        <Stack spacing={0.5} sx={{ mb: 2 }} data-testid='dismiss-conflicts-list'>
+        <Stack spacing={0.5} data-testid='dismiss-conflicts-list'>
           {conflicts.map((conflict) => (
             <Typography
               key={[
@@ -1326,73 +1276,15 @@ const DismissConflictsDialog = ({
             </Typography>
           ))}
         </Stack>
-        <FormControlLabel
-          control={
-            <Checkbox checked={permanent} onChange={(e) => setPermanent(e.target.checked)} />
-          }
-          label='Also dismiss them whenever a later merge reports them'
-        />
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Cancel</Button>
         <Button
           variant='contained'
           disabled={busy || conflicts.length === 0}
-          onClick={() => onSubmit(permanent)}
+          onClick={onSubmit}
         >
           Dismiss
-        </Button>
-      </DialogActions>
-    </Dialog>
-  );
-};
-
-/**
- * Undismissing removes the conflict dismissals recorded for the selected rows, so that a later merge
- * reports those conflicts again. Each is listed where it is recorded.
- */
-const UndismissConflictsDialog = ({
-  open,
-  busy,
-  fields,
-  onClose,
-  onSubmit,
-}: {
-  open: boolean;
-  busy: boolean;
-  fields: readonly BlameField[];
-  onClose: () => void;
-  onSubmit: () => void;
-}) => {
-  const lines = Array.from(
-    new Set(
-      fields.flatMap((field) =>
-        (field.ConflictDismissals ?? []).map(
-          (dismissal) =>
-            `${conflictDismissalText(dismissal)}  (${field.ResourceType} ${field.ResourceName})`,
-        ),
-      ),
-    ),
-  );
-  return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth='md'>
-      <DialogTitle>Undismiss conflicts</DialogTitle>
-      <DialogContent>
-        <Typography variant='body2' sx={{ mb: 1 }}>
-          Later merges will report these conflicts again.
-        </Typography>
-        <Stack spacing={0.5} data-testid='undismiss-conflicts-list'>
-          {lines.map((line) => (
-            <Typography key={line} variant='body2' sx={{ ...monoSx, wordBreak: 'break-all' }}>
-              {line}
-            </Typography>
-          ))}
-        </Stack>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>Cancel</Button>
-        <Button variant='contained' disabled={busy || lines.length === 0} onClick={onSubmit}>
-          Undismiss
         </Button>
       </DialogActions>
     </Dialog>

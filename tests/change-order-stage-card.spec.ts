@@ -1183,6 +1183,50 @@ test.describe('ChangeOrder stage card', () => {
     await expect(page.getByTestId('stage-outcome-toggle').first()).toHaveAttribute('aria-expanded', 'false', { timeout: 30000 });
   });
 
+  /*
+   * A promotion changes a Space's Links too: it copies the Links added upstream, and archives a
+   * copy whose upstream Link was archived or deleted. The change card lists them under the
+   * outcome boxes, each named with its Space, whatever the boxes say.
+   */
+  test('the Links a promotion would copy or archive are listed under the outcome boxes', async ({ page }) => {
+    const spaces = await spacesInListOrder(fx, 'prod');
+    const first = spaces[0] as ChangeOrderSpace;
+    await installStubs(page, fx, {
+      quiet: 'ok',
+      // A Link added upstream is copied into every Space of the stage; one archived upstream had a copy in only one.
+      forced: (result) =>
+        spaces.reduce(
+          (acc, space) =>
+            mutateSpace(acc, space.spaceId, (s) => ({
+              ...s,
+              Links: [
+                { Slug: 'api-to-cache', Action: 'Create' },
+                { Slug: 'api-to-queue', Action: 'Unchanged' },
+                ...(space.spaceId === first.spaceId
+                  ? [{ Slug: 'api-to-db', Action: 'Archive', Reason: 'UpstreamLinkArchived', Message: 'the link it was copied from is archived' }]
+                  : []),
+              ],
+            })),
+          result,
+        ),
+    });
+    await openStage(page, fx, 'prod');
+    const links = page.getByTestId('stage-change-card').getByTestId('stage-link-changes');
+    await expect(links).toBeVisible({ timeout: 30000 });
+    await expect(links).toContainText('2 Links');
+    const rows = links.getByTestId('stage-link-change');
+    await expect(rows).toHaveCount(2);
+    // One row for the Link copied into every Space, naming them.
+    await expect(rows.nth(0)).toHaveAttribute('data-action', 'Create');
+    await expect(rows.nth(0)).toContainText('api-to-cache');
+    for (const space of spaces) await expect(rows.nth(0)).toContainText(space.slug);
+    await expect(rows.nth(1)).toHaveAttribute('data-action', 'Archive');
+    await expect(rows.nth(1)).toContainText('api-to-db');
+    await expect(rows.nth(1)).toContainText('The Link it was copied from is archived.');
+    await expect(rows.nth(1)).toContainText(first.slug);
+    await shoot(page, 'links-listed');
+  });
+
   test('a Space that keeps its own value, and a field link that opens the diff at the row', async ({ page }) => {
     const odd = (await spacesInListOrder(fx, 'prod')).at(-1) as ChangeOrderSpace;
     const { traffic } = await installStubs(page, fx, {

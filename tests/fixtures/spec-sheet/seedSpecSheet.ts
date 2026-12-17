@@ -72,7 +72,7 @@ export async function seedSpecSheet(
       space: {
         Slug: `${componentSlug}-prod`,
         ComponentID: component.ComponentID,
-        Annotations: { UpstreamSpaceID: baseSpace.SpaceID },
+        UpstreamSpaceID: baseSpace.SpaceID,
       } as never,
     });
     spaceIds.push(prodSpace.SpaceID);

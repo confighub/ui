@@ -34,6 +34,8 @@ export type { GroupNavItemProps, GroupNavNodeContext } from './types';
 export interface GroupNavLeafOptions<T> {
   /** The leaf's label and the last entry of its path. Unique per item. */
   getId: (item: T) => string;
+  /** What the leaf shows when that differs from its id. Defaults to the id. */
+  getLabel?: (item: T) => string;
   /** The leaf's count badge. Defaults to 1. */
   getCount?: (item: T) => number;
   /** The field whose icon the leaf shows (looked up through `iconMap`). */

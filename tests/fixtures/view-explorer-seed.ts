@@ -158,6 +158,66 @@ export const FIRST_LOAD_TIMEOUT = 20_000;
  */
 export const LONG_TASK_BUDGET_MS = process.env.CI ? 500 : 100;
 
+/** What `recordTyping` keeps in the page: each long task's duration, and how many edits were typed. */
+interface TypingRecord {
+  tasks: number[];
+  edits: number;
+}
+
+/**
+ * Start to record, in `page`, the main thread's long tasks and the edits typed
+ * into its inputs. `expectTypingResponsive` checks them. A second call starts a
+ * new record, so each part of the typing can be checked on its own.
+ */
+export async function recordTyping(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __typing?: TypingRecord };
+    const first = !w.__typing;
+    w.__typing = { tasks: [], edits: 0 };
+    if (!first) return;
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) w.__typing?.tasks.push(e.duration);
+    }).observe({ type: 'longtask' });
+    document.addEventListener(
+      'input',
+      () => {
+        if (w.__typing) w.__typing.edits += 1;
+      },
+      true,
+    );
+  });
+}
+
+/**
+ * Typing since `recordTyping` stayed responsive: no task froze the page for
+ * four budgets, and there were fewer long tasks of LONG_TASK_BUDGET_MS or more
+ * than half the edits. Every long task counts, also one that no edit caused.
+ *
+ * A slowdown in what an edit runs costs on every edit, so most edits make a
+ * slow task. A busy CI runner makes one or two slow tasks at random: one run
+ * recorded tasks of 57-465 ms and one of 982 ms, and the same code passed on a
+ * rerun. The single worst task cannot tell the two apart; the share of slow
+ * tasks can. The ceiling still fails one edit that freezes the page.
+ *
+ * On a laptop that is doing other work, the add box's usual edits over 5,000
+ * Units can cost 110-150 ms themselves, so the local check can fail there.
+ */
+export async function expectTypingResponsive(page: Page): Promise<void> {
+  const { tasks, edits } = await page.evaluate(
+    () => (window as unknown as { __typing: TypingRecord }).__typing,
+  );
+  const ms = tasks.map(Math.round);
+  const detail = `${edits} edits; long tasks: ${ms.join(', ')} ms`;
+  expect(edits, 'edits typed while recording').toBeGreaterThan(0);
+  expect(Math.max(0, ...ms), `the longest task (${detail})`).toBeLessThan(
+    4 * LONG_TASK_BUDGET_MS,
+  );
+  expect(
+    ms.filter((d) => d >= LONG_TASK_BUDGET_MS).length,
+    `tasks of ${LONG_TASK_BUDGET_MS} ms or more, against half the edits (${detail})`,
+  ).toBeLessThan(edits / 2);
+}
+
 /**
  * Wait until the explorer has loaded the rows it counts over: the toolbar
  * count names a total ("3 of 6 units"), or the text a test expects there.

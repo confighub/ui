@@ -156,6 +156,20 @@ const NO_HEALTH_CHECK_STAGES: ChangeWorkflowStage[] = [
   { Name: 'prod', WhereSpace: "Labels.Stage = 'prod'" },
 ];
 
+/** The Attestation the `review` workflow gates `staging` on. */
+export const REVIEW_PREREQUISITE = 'inbox-review';
+
+/**
+ * `staging` gates on an approval that names the signed-in user, so once `dev` has the change the
+ * ChangeOrder waits for that user: the shape the user's inbox lists. The requirement allows
+ * authors, because the same user wrote the change.
+ */
+const REVIEW_STAGES: ChangeWorkflowStage[] = [
+  { Name: 'dev', WhereSpace: "Labels.Stage = 'dev'" },
+  { Name: 'staging', WhereSpace: "Labels.Stage = 'staging'", Prerequisites: [REVIEW_PREREQUISITE] },
+  { Name: 'prod', WhereSpace: "Labels.Stage = 'prod'", Prerequisites: ['Released'] },
+];
+
 /** The `workflow` options that actually seed a ChangeWorkflow — everything but `none`. */
 type GovernedWorkflow = Exclude<NonNullable<BuildChangeOrderFixtureOptions['workflow']>, 'none'>;
 
@@ -169,6 +183,7 @@ const WORKFLOW_STAGES: Record<GovernedWorkflow, ChangeWorkflowStage[]> = {
   'whole-component': WHOLE_COMPONENT_STAGES,
   'custom-prerequisite': CUSTOM_PREREQUISITE_STAGES,
   'no-health-check': NO_HEALTH_CHECK_STAGES,
+  review: REVIEW_STAGES,
 };
 
 /**
@@ -199,6 +214,16 @@ export async function createChangeWorkflow(
     );
   }
   return created.ChangeWorkflowID;
+}
+
+/** The signed-in user's id, from `GET /me`. */
+async function signedInUserId(): Promise<string> {
+  const response = await hubApi.get('/api/me');
+  const me = (await response.json()) as { UserID?: string };
+  if (!response.ok() || !me.UserID) {
+    throw new Error(`Could not read the signed-in user: ${response.status()} ${JSON.stringify(me)}`);
+  }
+  return me.UserID;
 }
 
 /** Required on the bulk Unit routes; without it they answer 400. */
@@ -676,8 +701,16 @@ export interface BuildChangeOrderFixtureOptions {
    * any of them. It is the only shape here whose gates stay open over a stage
    * reporting a failure, which is what separates what the row says from what it
    * offers — see `NO_HEALTH_CHECK_STAGES`.
+   *
+   * `review` gates `staging` on an approval that names the signed-in user (see `REVIEW_STAGES`).
    */
-  workflow?: 'standard' | 'none' | 'whole-component' | 'custom-prerequisite' | 'no-health-check';
+  workflow?:
+    | 'standard'
+    | 'none'
+    | 'whole-component'
+    | 'custom-prerequisite'
+    | 'no-health-check'
+    | 'review';
   /**
    * Seed these Units instead of the built-in resources: each starts every Space
    * at `before`, and `after` is the change the ChangeOrder carries. Lets a spec
@@ -855,6 +888,13 @@ export async function buildChangeOrderFixture(
             Stages: WORKFLOW_STAGES[workflow],
             ...(workflow === 'custom-prerequisite'
               ? { CustomPrerequisites: [CUSTOM_PREREQUISITE] }
+              : {}),
+            ...(workflow === 'review'
+              ? {
+                  AttestationPrerequisites: [
+                    { Name: REVIEW_PREREQUISITE, FromUserIDs: [await signedInUserId()], AllowAuthors: true },
+                  ],
+                }
               : {}),
           });
 

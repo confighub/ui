@@ -39,9 +39,11 @@ export interface StageChangeCardProps {
   shortfall?: string;
   /** The outcome boxes, shown when there is no notice. */
   children?: ReactNode;
+  /** Shown under the boxes or the notice: what the promotion does besides writing fields, such as the Links it copies or archives. */
+  footer?: ReactNode;
 }
 
-export function StageChangeCard({ written, scope, links, notice, notes = [], shortfall, children }: StageChangeCardProps) {
+export function StageChangeCard({ written, scope, links, notice, notes = [], shortfall, children, footer }: StageChangeCardProps) {
   const quiet = notice === undefined || notice === null;
   return (
     <Paper elevation={2} data-testid="stage-change-card" sx={{ minWidth: 0 }}>
@@ -85,6 +87,7 @@ export function StageChangeCard({ written, scope, links, notice, notes = [], sho
           {notice.kind === 'notReached' ? <CopyText parts={notice.parts} links={links} /> : notice.text}
         </Typography>
       )}
+      {footer}
     </Paper>
   );
 }

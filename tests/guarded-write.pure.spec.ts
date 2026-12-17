@@ -84,17 +84,17 @@ test('a Unit has guards when any resource or path carries one', () => {
     { Resource: DEPLOYMENT, ResourceAnnotations: { Guard: { owner: 'local' } } },
   ];
   // Annotations of another kind, or an emptied guard map, are not guards.
-  const dismissalsOnly: PathAnnotationList = [
+  const otherKindsOnly: PathAnnotationList = [
     {
       Resource: DEPLOYMENT,
       PathAnnotationMap: {
-        'spec.replicas': { ConflictDismissal: { Guarded: '' }, Guard: {} },
+        'spec.replicas': { GuardInherited: { Scale: '' }, Guard: {} },
       },
     },
   ];
   expect(unitHasGuards(guarded)).toBe(true);
   expect(unitHasGuards(onResource)).toBe(true);
-  expect(unitHasGuards(dismissalsOnly)).toBe(false);
+  expect(unitHasGuards(otherKindsOnly)).toBe(false);
   expect(unitHasGuards(undefined)).toBe(false);
   expect(unitHasGuards([])).toBe(false);
 });

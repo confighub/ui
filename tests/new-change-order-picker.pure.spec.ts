@@ -91,12 +91,10 @@ test.describe('which Space is a base', () => {
     expect(bases).toEqual([]);
   });
 
-  test('the server field wins, else the variant breadcrumb', () => {
-    expect(
-      upstreamOfSpace({ UpstreamSpaceID: 'a', Annotations: { UpstreamSpaceID: 'b' } }),
-    ).toBe('a');
-    expect(upstreamOfSpace({ Annotations: { UpstreamSpaceID: 'b' } })).toBe('b');
-    expect(upstreamOfSpace({ Annotations: {} })).toBeUndefined();
+  test('the upstream is the UpstreamSpaceID field', () => {
+    expect(upstreamOfSpace({ UpstreamSpaceID: 'a' })).toBe('a');
+    expect(upstreamOfSpace({ UpstreamSpaceID: '' })).toBeUndefined();
+    expect(upstreamOfSpace({})).toBeUndefined();
   });
 
   test('a filter to one base Space, or to a Component with one base, opens it', () => {

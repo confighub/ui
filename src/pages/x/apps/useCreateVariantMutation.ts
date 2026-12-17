@@ -69,7 +69,7 @@ const IN_FLIGHT_PHASES: ReadonlySet<PerSpacePhase> = new Set(['cloning', 'clonin
  * Annotation keys that are always managed internally and must never be
  * overridden by caller-supplied annotations.
  */
-export const RESERVED_ANNOTATION_KEYS: string[] = ['UpstreamSpaceID', 'TargetID'];
+export const RESERVED_ANNOTATION_KEYS: string[] = ['TargetID'];
 
 /**
  * Label keys that are always managed internally and must never be overridden
@@ -98,7 +98,7 @@ export interface CreateVariantsInput {
   expectedUnitCount: number;
   /**
    * Optional user-supplied space annotations (e.g. `{ host: 'myhost' }`).
-   * Reserved keys (`UpstreamSpaceID`, `TargetID`) are silently stripped before
+   * The reserved key `TargetID` is silently stripped before
    * they are merged into the Step 1 body so callers cannot override internals.
    */
   annotations?: Record<string, string>;
@@ -310,7 +310,6 @@ export function useCreateVariantMutation(): UseCreateVariantMutationResult {
                     Object.entries(annotations).filter(([k]) => !RESERVED_ANNOTATION_KEYS.includes(k)),
                   )
                 : {}),
-              UpstreamSpaceID: upstreamSpaceId,
               ...(targetId ? { TargetID: targetId } : {}),
             },
             // The clones' Units are released to their Space's release Target.

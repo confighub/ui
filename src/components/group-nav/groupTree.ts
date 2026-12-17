@@ -87,14 +87,19 @@ export function buildGroupTree<T>(
   depth: number,
   parentPath: string[],
   getValue: (item: T, column: string) => string,
-  leaf?: { getId: (item: T) => string; getCount?: (item: T) => number },
+  leaf?: {
+    getId: (item: T) => string;
+    getLabel?: (item: T) => string;
+    getCount?: (item: T) => number;
+  },
 ): GroupTreeNode[] {
   if (depth >= groupByColumns.length) {
     if (!leaf) return [];
     return items
       .map((item) => {
-        const label = leaf.getId(item);
-        const path = [...parentPath, label];
+        const id = leaf.getId(item);
+        const label = leaf.getLabel ? leaf.getLabel(item) : id;
+        const path = [...parentPath, id];
         return {
           id: path.join('\0'),
           label,

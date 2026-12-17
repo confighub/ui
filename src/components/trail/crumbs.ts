@@ -48,6 +48,19 @@ export const crumbs = {
   diff: fixed('/diff', 'diff', 'Changes'),
   viewExplorer: fixed('/x/view-explorer', 'view', 'Views'),
   resourceExplorer: fixed('/x/resource-explorer', 'resource', 'Resources'),
+  // A Unit open in the browser is a page of its own, so following a value to its source Unit
+  // leaves the Unit that was left in the trail.
+  configColumns: (_params, search) => {
+    const space = search.get('space');
+    const unit = search.get('unit');
+    return space && unit
+      ? {
+          key: `/x/config?space=${space}&unit=${unit}`,
+          kind: 'unit',
+          label: `${space}/${unit}`,
+        }
+      : { key: '/x/config', kind: 'component', label: 'Config browser' };
+  },
   changeOrderDraft: fixed('/change-orders/new', 'changeOrder', 'New ChangeOrder'),
   // The stage is left out: a ChangeOrder is one page, and its crumb returns to the stage last open.
   // An address with one segment names the ChangeOrder by slug alone; the page replaces it with the full one.
@@ -68,6 +81,7 @@ export const crumbs = {
       : { key: '/service-accounts', kind: 'serviceAccount', label: 'Service accounts' },
   // The filters are left out of the key: they change the crumb's address, not the page.
   auditLog: fixed('/audit-log', 'auditLog', 'Audit log'),
+  inbox: fixed('/inbox', 'inbox', 'Inbox'),
   channel: ({ space, slug }) =>
     space && slug ? { key: `/channels/${space}/${slug}`, kind: 'channel', label: slug } : { key: '/channels', kind: 'channel', label: 'Channels' },
   /** An address that only redirects to another. */

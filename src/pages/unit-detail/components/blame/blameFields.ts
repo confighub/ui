@@ -17,7 +17,6 @@ import {
   overrideGuardEdit,
 } from '@/utility/override-guard';
 import type {
-  BlameConflictDismissal,
   BlameField,
   BlameOrigin,
   FunctionInvocationsRequest,
@@ -55,13 +54,6 @@ const BLAME_FLAG_TEXT: readonly Omit<BlameFlagMeta, 'color'>[] = [
     label: 'Conflict',
     meaning: 'A merge or resolve dropped an upstream change to this field',
     attention: true,
-  },
-  {
-    code: 'ConflictDismissed',
-    label: 'Conflicts dismissed',
-    meaning:
-      'A conflict dismissal is recorded here, so a merge reporting a conflict of its reason here leaves it dismissed; the drawer lists every one that covers the field',
-    attention: false,
   },
   {
     code: 'Absent',
@@ -147,7 +139,6 @@ const BLAME_FLAG_TEXT: readonly Omit<BlameFlagMeta, 'color'>[] = [
 const BLAME_FLAG_COLORS: Readonly<Record<string, string>> = {
   Guarded: '#5e35b1',
   Conflict: '#d84315',
-  ConflictDismissed: '#ad1457',
   Absent: '#e65100',
   Deleted: '#616161',
   Finding: '#b26a00',
@@ -385,8 +376,6 @@ export const blameActionApplies = {
     guardInheritanceKeys(fields, annotations, false).length > 0,
   conflicts: (fields: readonly BlameField[]) =>
     fields.some((f) => hasFlag(f, 'Conflict') || (f.Conflicts ?? []).length > 0),
-  undismiss: (fields: readonly BlameField[]) =>
-    fields.some((f) => (f.ConflictDismissals ?? []).length > 0),
   setValue: (fields: readonly BlameField[]) =>
     fields.length === 1 &&
     !fields[0].Absent &&
@@ -655,14 +644,10 @@ export function conflictGuardsToClear(fields: readonly BlameField[]): WithheldGu
 }
 
 /**
- * The ResolveUnitConflicts selectors that dismiss the selected fields' conflicts for good: one per
- * reason at each path, on the field's resource as this Unit names it, which is the resource a
- * dismissal is recorded on. A guard-caused conflict names its guards, so the dismissal covers what
- * those guards withhold and not what another guard would.
+ * The selected fields' conflicts, for the dismiss dialog to list: one per reason at each path, on
+ * the field's resource as this Unit names it, with the guards a guard-caused conflict names.
  */
-export function permanentDismissalSelectors(
-  fields: readonly BlameField[],
-): UnitConflictSelector[] {
+export function conflictDescriptions(fields: readonly BlameField[]): UnitConflictSelector[] {
   const selectors: UnitConflictSelector[] = [];
   const seen = new Set<string>();
   for (const field of fields) {
@@ -682,58 +667,6 @@ export function permanentDismissalSelectors(
         selector.Path,
         selector.Reason,
         ...guards,
-      ].join('\u0000');
-      if (seen.has(key)) continue;
-      seen.add(key);
-      selectors.push(selector);
-    }
-  }
-  return selectors;
-}
-
-/**
- * A recorded conflict dismissal in words: what it dismisses, the way `cub unit conflicts` takes it,
- * and where it is recorded.
- */
-export function conflictDismissalText(dismissal: BlameConflictDismissal): string {
-  let text = dismissal.Reason ?? '';
-  if (dismissal.Guard) {
-    text += ` by guard ${dismissal.Guard}`;
-    if (dismissal.GuardValue) text += `=${dismissal.GuardValue}`;
-  }
-  return dismissal.Path
-    ? `${text}, at ${dismissal.Path}`
-    : `${text}, on the resource as a whole`;
-}
-
-/**
- * The ResolveUnitConflicts selectors that undismiss the dismissals recorded for the selected rows,
- * one per dismissal, each at the path it is recorded at: no path names the one on the resource as
- * a whole, as it does when one is recorded.
- */
-export function undismissSelectors(fields: readonly BlameField[]): UnitConflictSelector[] {
-  const selectors: UnitConflictSelector[] = [];
-  const seen = new Set<string>();
-  for (const field of fields) {
-    for (const dismissal of field.ConflictDismissals ?? []) {
-      const guard = dismissal.Guard
-        ? dismissal.GuardValue
-          ? `${dismissal.Guard}=${dismissal.GuardValue}`
-          : dismissal.Guard
-        : undefined;
-      const selector: UnitConflictSelector = {
-        ResourceType: field.ResourceType,
-        ResourceName: field.ResourceName,
-        Path: dismissal.Path ?? '',
-        Reason: dismissal.Reason,
-        Guards: guard ? [guard] : undefined,
-      };
-      const key = [
-        selector.ResourceType,
-        selector.ResourceName,
-        selector.Path,
-        selector.Reason,
-        guard ?? '',
       ].join('\u0000');
       if (seen.has(key)) continue;
       seen.add(key);

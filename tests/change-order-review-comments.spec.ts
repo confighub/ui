@@ -82,7 +82,7 @@ async function seedReview(page: Page): Promise<ReviewSeed> {
           ComponentID: seed.componentId,
           Labels: { Owner: 'E2E', Stage: 'dev' },
           // What makes it a variant a promotion can reach.
-          Annotations: { UpstreamSpaceID: baseSpaceId },
+          UpstreamSpaceID: baseSpaceId,
         } as never,
       }),
       'SpaceID',

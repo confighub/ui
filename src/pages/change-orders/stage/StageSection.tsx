@@ -37,6 +37,7 @@ import type { ChangeOrderStageState } from '../../x/apps/change-order/changeOrde
 import { StageChangeCard } from './StageChangeCard';
 import { StageLog } from './StageLog';
 import { StageLogPill } from './StageLogPill';
+import { StageLinkChanges } from './StageLinkChanges';
 import { StageOutcomeBoxes } from './StageOutcomeBoxes';
 import { ReleaseFixDialog } from './ReleaseFixDialog';
 import { stageCardCopy } from './stageCardCopy';
@@ -161,6 +162,7 @@ export const StageSection = forwardRef<StageSectionHandle, StageSectionProps>(fu
               notice={model.change.notice}
               notes={model.change.notes}
               {...(model.change.shortfallNote === undefined ? {} : { shortfall: model.change.shortfallNote })}
+              footer={<StageLinkChanges linkChangesBySpaceId={changes.linkChangesBySpaceId} nameOfSpace={model.nameOfSpace} />}
             >
               <StageOutcomeBoxes
                 model={model.diffModel}

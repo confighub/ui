@@ -308,7 +308,9 @@ export interface DiffAnchor {
 export interface DryRunSummary {
   /** Units that would change: not Mark, Unchanged or Skip, and no error. */
   unitCount: number;
-  /** Spaces whose Action is Promote with at least one such Unit. */
+  /** Links that would be copied or archived, with no error. */
+  linkCount: number;
+  /** Spaces whose Action is Promote with at least one such Unit or Link. */
   spaceCount: number;
   /** Spaces the dry run planned (not Blocked or Failed). */
   reached: number;

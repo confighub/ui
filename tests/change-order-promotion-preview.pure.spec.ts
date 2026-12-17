@@ -135,3 +135,29 @@ test('a Space blocked with no reason code is named by its action', () => {
   expect(readPromotionPreview(result(undefined, 'Blocked')).unplannedReasonBySpaceId.get(SPACE)).toBe('Blocked');
   expect(readPromotionPreview(result(undefined, 'Promote')).unplannedReasonBySpaceId.size).toBe(0);
 });
+
+test('the Links a promotion would copy or archive are kept per Space, and not those it leaves or fails on', () => {
+  const preview = readPromotionPreview({
+    DryRun: true,
+    Spaces: [
+      {
+        SpaceID: 'prod-eu',
+        Action: 'Promote',
+        Links: [
+          { Slug: 'api-to-db', Action: 'Archive', Reason: 'UpstreamLinkArchived', Message: 'the link it was copied from is archived' },
+          { Slug: 'api-to-cache', Action: 'Create' },
+          { Slug: 'api-to-queue', Action: 'Unchanged', Reason: 'Adopted' },
+          { Slug: 'api-to-far', Action: 'Skip', Reason: 'TargetUnitMissing' },
+          { Slug: 'api-to-log', Action: 'Create', Error: { Message: 'refused' } },
+        ],
+      },
+      { SpaceID: 'prod-us', Action: 'Promote', Links: [{ Slug: 'api-to-queue', Action: 'Unchanged' }] },
+    ],
+  });
+  expect(Object.fromEntries(preview.linkChangesBySpaceId)).toEqual({
+    'prod-eu': [
+      { slug: 'api-to-db', action: 'Archive', reason: 'UpstreamLinkArchived', message: 'the link it was copied from is archived' },
+      { slug: 'api-to-cache', action: 'Create' },
+    ],
+  });
+});

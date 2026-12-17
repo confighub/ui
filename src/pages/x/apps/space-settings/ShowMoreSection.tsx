@@ -15,13 +15,13 @@
  * locked) and separately rules `DisplayName` out forever ("two names for one
  * thing; the graph reads Labels.Variant").
  *
- * === The four system-written annotation keys are HIDDEN, not locked ===
+ * === The three system-written annotation keys are HIDDEN, not locked ===
  * `ComponentFlow-Position` / `ComponentFlow-Links` (graph-layout keys that existing Spaces can still
- * carry; nothing in the UI reads or writes them) and `UpstreamSpaceID` / `TargetID`
- * (`RESERVED_ANNOTATION_KEYS`, `useCreateVariantMutation.ts:34`, written
- * `:212-213` — write-only breadcrumbs nothing reads) are filtered out of the
+ * carry; nothing in the UI reads or writes them) and `TargetID`
+ * (`RESERVED_ANNOTATION_KEYS` in `useCreateVariantMutation.ts` — a write-only
+ * breadcrumb nothing reads) are filtered out of the
  * editable list AND never rendered as their own locked rows. This is a
- * DENYLIST OF FOUR LITERAL STRINGS, not a prefix rule — extend
+ * DENYLIST OF THREE LITERAL STRINGS, not a prefix rule — extend
  * `SYSTEM_ANNOTATION_KEYS` below if a fifth layout key is ever added.
  */
 import { useState } from 'react';
@@ -38,8 +38,8 @@ import { AddLabelPopover } from '../unit-details/AddLabelPopover';
 import { RESERVED_ANNOTATION_KEYS } from '../useCreateVariantMutation';
 
 /**
- * Denylist of four literal strings — see the file header. `RESERVED_ANNOTATION_KEYS`
- * covers the two write-only breadcrumbs (`UpstreamSpaceID`, `TargetID`); the
+ * Denylist of three literal strings — see the file header. `RESERVED_ANNOTATION_KEYS`
+ * covers the write-only breadcrumb (`TargetID`); the
  * two graph-layout keys have no other owner in the UI, so they are named here
  * directly.
  */

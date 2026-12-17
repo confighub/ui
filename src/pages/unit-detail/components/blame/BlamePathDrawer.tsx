@@ -29,7 +29,7 @@ import relativeTime from 'dayjs/plugin/relativeTime';
 
 import { unitRevisionHref } from '../../unitDetailHrefs';
 import { BlameFlagChip } from './BlameFlagChip';
-import { conflictDismissalText, originUnitLabel, resourceLabel } from './blameFields';
+import { originUnitLabel, resourceLabel } from './blameFields';
 
 dayjs.extend(relativeTime);
 
@@ -214,11 +214,6 @@ const FieldSummary = ({ report }: { report: UnitPathReport }) => {
           {Object.entries(values)
             .map(([key, value]) => `${key}=${value}`)
             .join(' ')}
-        </Line>
-      ))}
-      {(report.ConflictDismissals ?? []).map((dismissal, i) => (
-        <Line key={`dismissal-${i}`} label='Conflicts dismissed'>
-          {conflictDismissalText(dismissal)}
         </Line>
       ))}
       {(field.Conflicts ?? []).map((conflict, i) => (

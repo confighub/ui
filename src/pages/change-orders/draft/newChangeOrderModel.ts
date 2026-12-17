@@ -92,12 +92,9 @@ export interface DraftBase {
   variantSpaceIds: readonly string[];
 }
 
-/** The Space a Space was cloned from: the server's field, else the variant breadcrumb. */
-export function upstreamOfSpace(space: {
-  UpstreamSpaceID?: string;
-  Annotations?: Record<string, string>;
-}): string | undefined {
-  const upstream = space.UpstreamSpaceID || space.Annotations?.UpstreamSpaceID;
+/** The Space a Space takes from: its UpstreamSpaceID, which a Space clone sets. */
+export function upstreamOfSpace(space: { UpstreamSpaceID?: string }): string | undefined {
+  const upstream = space.UpstreamSpaceID;
   return upstream === undefined || upstream === '' ? undefined : upstream;
 }
 

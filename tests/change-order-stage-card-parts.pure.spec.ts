@@ -104,7 +104,7 @@ test.describe('the Space marks', () => {
 });
 
 test.describe('the dry run as the box reads it', () => {
-  const summary: DryRunSummary = { unitCount: 3, spaceCount: 1, reached: 1, failures: [], failuresBySpace: new Map(), unplannedReasonBySpaceId: new Map() };
+  const summary: DryRunSummary = { unitCount: 3, linkCount: 0, spaceCount: 1, reached: 1, failures: [], failuresBySpace: new Map(), unplannedReasonBySpaceId: new Map() };
 
   test('not asked: idle', () => {
     expect(cardDryRunView({ wanted: false, last: { kind: 'done', summary }, running: false, targetCount: 1 })).toEqual({ mode: 'idle' });

@@ -10,8 +10,9 @@ import { expect, hubApi, test } from './fixtures/test';
 import { RandomSlugGenerator } from './fixtures/utils/random-slug-generator';
 import {
   type ExplorerSeed,
-  LONG_TASK_BUDGET_MS,
+  expectTypingResponsive,
   openExplorer,
+  recordTyping,
   reloadExplorer,
   seedExplorer,
   withColumnOpen,
@@ -735,13 +736,7 @@ test.describe('view explorer lens column with 5,000 Units', () => {
     });
     await openLarge(page, '/x/view-explorer', '5000 of 5000');
     await expect(page.getByTestId('vx-filter-count')).toContainText('5000 of 5000');
-    await page.evaluate(() => {
-      const w = window as unknown as { __longTasks: number[] };
-      w.__longTasks = [];
-      new PerformanceObserver((list) => {
-        for (const e of list.getEntries()) w.__longTasks.push(e.duration);
-      }).observe({ type: 'longtask' });
-    });
+    await recordTyping(page);
 
     await addFilter(page).click();
     await addFilter(page).pressSequentially('a', { delay: 60 });
@@ -750,15 +745,15 @@ test.describe('view explorer lens column with 5,000 Units', () => {
     await addFilter(page).pressSequentially('space:', { delay: 60 });
     await expect(page.getByTestId('vx-suggestion').first()).toContainText('Space');
     await page.waitForTimeout(300);
+    await expectTypingResponsive(page);
 
-    const longTasks = await page.evaluate(
-      () => (window as unknown as { __longTasks: number[] }).__longTasks,
-    );
-    const worst = Math.max(0, ...longTasks);
-    expect(
-      worst,
-      `long tasks: ${longTasks.map((d) => Math.round(d)).join(', ')} ms`,
-    ).toBeLessThan(LONG_TASK_BUDGET_MS);
+    // The values after a key take another path, which the words above reach in one edit
+    // (the colon): they get a record of their own, so a slowdown there fails on its own.
+    await recordTyping(page);
+    await addFilter(page).pressSequentially('payments', { delay: 60 });
+    await expect(page.getByTestId('vx-suggestion').first()).toContainText('payments');
+    await page.waitForTimeout(300);
+    await expectTypingResponsive(page);
   });
 
   /** Serve `units` as the unfiltered list the page counts over; every other call goes through. */
@@ -798,13 +793,7 @@ test.describe('view explorer lens column with 5,000 Units', () => {
     // The result is still counted.
     await expect(page.getByTestId('vx-filter-count')).toContainText(/^\d+ of 5001/);
 
-    await page.evaluate(() => {
-      const w = window as unknown as { __longTasks: number[] };
-      w.__longTasks = [];
-      new PerformanceObserver((list) => {
-        for (const e of list.getEntries()) w.__longTasks.push(e.duration);
-      }).observe({ type: 'longtask' });
-    });
+    await recordTyping(page);
     await addFilter(page).click();
     await addFilter(page).pressSequentially('space:pay', { delay: 60 });
     await expect(page.getByTestId('vx-suggestion').first()).toContainText('payments');
@@ -824,15 +813,7 @@ test.describe('view explorer lens column with 5,000 Units', () => {
     await expect(pop.getByTestId('vx-lens-value').first()).toContainText('—');
     await page.keyboard.press('Escape');
 
-    if (!process.env.SLOW_MODE) {
-      const longTasks = await page.evaluate(
-        () => (window as unknown as { __longTasks: number[] }).__longTasks,
-      );
-      expect(
-        Math.max(0, ...longTasks),
-        `long tasks: ${longTasks.map((d) => Math.round(d)).join(', ')} ms`,
-      ).toBeLessThan(LONG_TASK_BUDGET_MS);
-    }
+    if (!process.env.SLOW_MODE) await expectTypingResponsive(page);
   });
 
   test('at 5,000 Units the live counts are on as usual', async ({ page }) => {

@@ -186,7 +186,7 @@ async function seedDraft(page: Page): Promise<DraftSeed> {
             DisplayName: name,
             ComponentID: componentId,
             Labels: { Owner: 'E2E', Variant: name, Stage: stage, Region: region },
-            Annotations: { UpstreamSpaceID: baseSpaceId },
+            UpstreamSpaceID: baseSpaceId,
           } as never,
         }),
       );
@@ -1593,7 +1593,7 @@ test.describe('ChangeOrder draft', () => {
         Slug: extraSlug,
         ComponentID: fx.componentId,
         Labels: { Owner: 'E2E', Variant: 'qa' },
-        Annotations: { UpstreamSpaceID: fx.baseSpaceId },
+        UpstreamSpaceID: fx.baseSpaceId,
       },
     });
     expect(extra.ok()).toBe(true);
@@ -1615,7 +1615,7 @@ test.describe('ChangeOrder draft', () => {
               Slug: `${otherLabel}-dev`,
               ComponentID: otherComponentId,
               Labels: { Owner: 'E2E' },
-              Annotations: { UpstreamSpaceID: otherBaseId },
+              UpstreamSpaceID: otherBaseId,
             } as never,
           }),
         ),

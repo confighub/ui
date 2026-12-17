@@ -509,6 +509,12 @@ test.describe('view explorer table', () => {
   });
 });
 
+/** A main-thread task of 50 ms or more: when it started and how long it took, in ms. */
+interface LongTask {
+  start: number;
+  ms: number;
+}
+
 test.describe('view explorer table at scale', () => {
   test.use({ storageState: 'authentication.json' });
   test.beforeEach(async ({ page }) => withColumnOpen(page));
@@ -539,27 +545,45 @@ test.describe('view explorer table at scale', () => {
     });
   }
 
-  /** Scroll the table to the end, a step per frame, and return the long tasks seen while doing it. */
+  /**
+   * Scroll the table down 240 px a frame, as a fast fling does, and return the long tasks
+   * that started while it scrolled.
+   *
+   * Each frame renders the rows it brings in, so the time this takes follows the distance,
+   * not the number of frames: larger steps make fewer but longer frames. On a CI runner a
+   * frame costs about 100 ms, so 80 frames (some 500 rows, past two Spaces' group headers
+   * when grouped) take about 8 s, and both scrolls fit in the test's 60 s with the page load.
+   *
+   * The scroll starts when the page is first idle. A React render that opening or grouping
+   * left pending would otherwise wait behind the scroll, and React runs a render that has
+   * waited 5 s in one task: some 300 ms on a slow CPU, which is not the scroll's cost.
+   */
   async function scrollThrough(page: Page): Promise<number[]> {
-    await page.waitForTimeout(500);
-    await page.evaluate(() => ((window as unknown as { __longTasks: number[] }).__longTasks = []));
-    await page.evaluate(
+    const start = await page.evaluate(
       () =>
-        new Promise<void>((resolve) => {
+        new Promise<number>((resolve) => {
           const el = document.querySelector('[data-testid="vx-table"]') as HTMLElement;
-          let frames = 0;
-          const step = () => {
-            el.scrollTop += 240;
-            frames++;
-            if (frames < 240 && el.scrollTop + el.clientHeight < el.scrollHeight) requestAnimationFrame(step);
-            else resolve();
-          };
-          requestAnimationFrame(step);
+          requestIdleCallback(() => {
+            const t0 = performance.now();
+            let frames = 0;
+            const step = () => {
+              el.scrollTop += 240;
+              frames++;
+              if (frames < 80 && el.scrollTop + el.clientHeight < el.scrollHeight)
+                requestAnimationFrame(step);
+              else resolve(t0);
+            };
+            requestAnimationFrame(step);
+          });
         }),
     );
-    const tasks = await page.evaluate(() => (window as unknown as { __longTasks: number[] }).__longTasks);
+    const tasks = await page.evaluate(
+      () => (window as unknown as { __longTasks: LongTask[] }).__longTasks,
+    );
     // Only tasks over the budget count: a shared CI runner makes some short ones long.
-    return tasks.filter((ms) => ms >= LONG_TASK_BUDGET_MS).map((ms) => Math.round(ms));
+    return tasks
+      .filter((t) => t.start >= start && t.ms >= LONG_TASK_BUDGET_MS)
+      .map((t) => Math.round(t.ms));
   }
 
   test('inside a long group, its header and its parent stay pinned under the column header', async ({ page }) => {
@@ -634,10 +658,11 @@ test.describe('view explorer table at scale', () => {
       route.request().method() === 'GET' ? route.fulfill({ status: 200, contentType: 'application/json', body }) : route.continue(),
     );
     await page.addInitScript(() => {
-      const w = window as unknown as { __longTasks: number[] };
+      const w = window as unknown as { __longTasks: LongTask[] };
       w.__longTasks = [];
       new PerformanceObserver((list) => {
-        for (const e of list.getEntries()) w.__longTasks.push(e.duration);
+        for (const e of list.getEntries())
+          w.__longTasks.push({ start: e.startTime, ms: e.duration });
       }).observe({ type: 'longtask', buffered: true });
     });
     await openExplorer(page, '/x/view-explorer', '5000 of 5000');

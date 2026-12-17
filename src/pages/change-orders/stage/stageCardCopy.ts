@@ -28,6 +28,19 @@ export {
   type NamedSpace,
 } from './stageCopyParts';
 
+/** What a dry run would change: Units, and Links copied or archived. */
+export interface DryRunChanges {
+  units: number;
+  links: number;
+}
+
+/** "2 Units", "1 Link", or "2 Units and 1 Link". */
+function changesText({ units, links }: DryRunChanges): string {
+  if (links === 0) return plural(units, 'Unit');
+  if (units === 0) return plural(links, 'Link');
+  return `${plural(units, 'Unit')} and ${plural(links, 'Link')}`;
+}
+
 // ---------------------------------------------------------------------------
 // Copy
 // ---------------------------------------------------------------------------
@@ -325,16 +338,16 @@ export const stageCardCopy = {
 
   // ── The dry-run line ────────────────────────────────────────────────────
   dryRun: {
-    counts: (units: number, spaces: number) => `${plural(units, 'Unit')} in ${plural(spaces, 'Space')} would change.`,
+    counts: (changes: DryRunChanges, spaces: number) => `${changesText(changes)} in ${plural(spaces, 'Space')} would change.`,
     /** "…, 1 of them differently", "…, 1 of them could not be compared", or both. */
-    countsOdd: (units: number, spaces: number, differently: number, unknown: number) => {
+    countsOdd: (changes: DryRunChanges, spaces: number, differently: number, unknown: number) => {
       const parts = [
         ...(differently > 0 ? [`${differently} of them differently`] : []),
         ...(unknown > 0 ? [differently > 0 ? `${unknown} could not be compared` : `${unknown} of them could not be compared`] : []),
       ];
-      return `Dry run: ${plural(units, 'Unit')} in ${plural(spaces, 'Space')} would change, ${parts.join(' and ')}.`;
+      return `Dry run: ${changesText(changes)} in ${plural(spaces, 'Space')} would change, ${parts.join(' and ')}.`;
     },
-    countsPrefixed: (units: number, spaces: number) => `Dry run: ${plural(units, 'Unit')} in ${plural(spaces, 'Space')} would change.`,
+    countsPrefixed: (changes: DryRunChanges, spaces: number) => `Dry run: ${changesText(changes)} in ${plural(spaces, 'Space')} would change.`,
     passed: 'Dry run passed.',
     running: 'Checking what would change…',
     unavailable: 'Dry run unavailable.',

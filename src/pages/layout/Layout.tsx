@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Outlet, Link as RouterLink, useLocation } from 'react-router-dom';
+import { visuallyHidden } from '@mui/utils';
 
 import { ConfigHubIcon } from '@/components/icons/ConfigHubIcon';
 import { DiscordIcon } from '@/components/icons/DiscordIcon';
@@ -15,6 +16,7 @@ import { selectInvokerOpenSeq, selectInvokerRequestSeq } from '@/state/slices/in
 import { removeAllSelectedUnits, selectSelectedUnits, setSelectedUnits } from '@/state/slices/selectedUnits';
 import { selectTourId, selectTourStatus } from '@/state/slices/tourSlice';
 import { TOP_NAV_HEIGHT } from '@/utility/constants';
+import { InboxEntry } from '@/components/inbox-entry/InboxEntry';
 import { UserSection } from '@/components/user-section/UserSection';
 import { useUserInfo } from '@/components/authenticated-context/AuthenticatedContext';
 import { LeaveGuardProvider } from '@/components/trail/LeaveGuard';
@@ -41,6 +43,7 @@ import SchemaIcon from '@mui/icons-material/Schema';
 import SearchIcon from '@mui/icons-material/Search';
 import Storage from '@mui/icons-material/Storage';
 import TravelExploreIcon from '@mui/icons-material/TravelExplore';
+import ViewColumnOutlinedIcon from '@mui/icons-material/ViewColumnOutlined';
 import ViewListIcon from '@mui/icons-material/ViewList';
 import WorkspacesIcon from '@mui/icons-material/Workspaces';
 import Alert from '@mui/material/Alert';
@@ -123,7 +126,20 @@ const ContentArea = styled(Box)({
  * Horizontal nav button for top AppBar — handles local routes, external links,
  * and onClick actions. Active route gets a subtle highlight.
  */
-const TopNavButton = memo(({ item }: { item: INavItem }) => {
+/**
+ * Below `width` px a top-bar label is hidden from view and kept for screen readers, so the bar's
+ * right end (the inbox entry and the account) stays on screen; the icon and its title remain.
+ */
+const labelHiddenBelow = (width: number) => ({
+  [`@media (max-width: ${width - 0.02}px)`]: {
+    minWidth: 0,
+    px: 1,
+    '& .MuiButton-startIcon': { mx: 0 },
+    '& [data-label]': visuallyHidden,
+  },
+});
+
+const TopNavButton = memo(({ item, iconOnlyBelow }: { item: INavItem; iconOnlyBelow?: number }) => {
   const location = useLocation();
 
   const isActive =
@@ -148,26 +164,36 @@ const TopNavButton = memo(({ item }: { item: INavItem }) => {
       '&:hover': {
         bgcolor: isActive ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.1)',
       },
+      ...(iconOnlyBelow === undefined ? {} : labelHiddenBelow(iconOnlyBelow)),
     },
+    ...(iconOnlyBelow === undefined ? {} : { title: item.text }),
   };
+  const label =
+    iconOnlyBelow === undefined ? (
+      item.text
+    ) : (
+      <Box component='span' data-label>
+        {item.text}
+      </Box>
+    );
 
   if (!item.onClick && item.navigate && item.external) {
     return (
       <Button {...buttonProps} href={item.navigate} target='_blank' rel='noopener noreferrer'>
-        {item.text}
+        {label}
       </Button>
     );
   }
   if (!item.onClick && item.navigate) {
     return (
       <Button {...buttonProps} component={RouterLink} to={item.navigate}>
-        {item.text}
+        {label}
       </Button>
     );
   }
   return (
     <Button {...buttonProps} onClick={item.onClick}>
-      {item.text}
+      {label}
     </Button>
   );
 });
@@ -440,6 +466,13 @@ const ConfigurationItems: INavItem[] = [
         navigate: `/audit-log`,
         disable: false,
       },
+      {
+        text: 'Config browser',
+        group: 'Experimental',
+        component: <ViewColumnOutlinedIcon sx={{ fontSize: 18 }} />,
+        navigate: `/x/config`,
+        disable: false,
+      },
     ],
   },
 ];
@@ -595,7 +628,12 @@ export const Layout = memo(() => {
               color='white'
               variant='subtitle2'
               fontWeight={700}
-              sx={{ ml: 1, letterSpacing: '-0.01em', whiteSpace: 'nowrap' }}
+              sx={{
+                ml: 1,
+                letterSpacing: '-0.01em',
+                whiteSpace: 'nowrap',
+                '@media (max-width: 1279.98px)': visuallyHidden,
+              }}
             >
               ConfigHub
             </Typography>
@@ -624,6 +662,7 @@ export const Layout = memo(() => {
             data-testid='get-started-nav-button'
             color='inherit'
             size='small'
+            title='Get started'
             startIcon={<ExploreIcon sx={{ color: 'white' }} />}
             onClick={(e) =>
               setGettingStartedAnchor((prev) => (prev ? null : e.currentTarget))
@@ -638,9 +677,12 @@ export const Layout = memo(() => {
               whiteSpace: 'nowrap',
               flexShrink: 0,
               '&:hover': { bgcolor: 'rgba(255,255,255,0.1)' },
+              ...labelHiddenBelow(1280),
             }}
           >
-            Get started
+            <Box component='span' data-label>
+              Get started
+            </Box>
           </Button>
           <Popper
             open={isGettingStartedOpen}
@@ -660,7 +702,7 @@ export const Layout = memo(() => {
 
           {/* Support items — right-aligned */}
           {supportItems.map((item) => (
-            <TopNavButton key={item.text} item={item} />
+            <TopNavButton key={item.text} item={item} iconOnlyBelow={1440} />
           ))}
 
           <Divider
@@ -668,6 +710,8 @@ export const Layout = memo(() => {
             flexItem
             sx={{ borderColor: 'rgba(255,255,255,0.25)', mx: 0.5 }}
           />
+
+          <InboxEntry />
 
           {/* Account */}
           <Box sx={{ display: 'flex', alignItems: 'center', mx: 0.5 }}>

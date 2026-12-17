@@ -36,7 +36,7 @@ import type { ChangeOrderStageMatrix } from '../x/apps/change-order/changeOrderM
 import { buildChangeOrderMergedUnits } from '../x/apps/change-order/changeOrderMergedUnits';
 import { useChangeOrderBaseline } from '../x/apps/change-order/useChangeOrderBaseline';
 import { useChangeOrderChangesWithStatus } from '../x/apps/change-order/useChangeOrderChanges';
-import type { ChangeOrderChangesStatus } from '../x/apps/change-order/changeOrderChanges';
+import type { ChangeOrderChangesStatus, PromotionLinkChange } from '../x/apps/change-order/changeOrderChanges';
 import type { FanOutSource } from '../x/apps/change-order/useFanOutSource';
 import {
   resourceIdentityJoinKeysOf,
@@ -153,6 +153,11 @@ export interface ChangeOrderConsoleChanges {
    * causes a reader has to hear about.
    */
   unplannedReasonBySpaceId: ReadonlyMap<string, string>;
+  /**
+   * The Links the selected stage's forced dry run would copy into or archive in each Space
+   * that has not taken the change (`ChangeOrderChangesResult.linkChangesBySpaceId`).
+   */
+  linkChangesBySpaceId: ReadonlyMap<string, readonly PromotionLinkChange[]>;
   /**
    * Whether the selected stage's groups can be read yet: `loading` until the
    * forced dry run and the written Revisions it needs have arrived. A second
@@ -502,6 +507,7 @@ export function useChangeOrderConsoleChanges(args: {
     groups: groupsByStageId,
     status: stageChangesStatus,
     unplannedReasonBySpaceId,
+    linkChangesBySpaceId,
   } = useChangeOrderChangesWithStatus({
     changeOrderId,
     stages,
@@ -845,7 +851,7 @@ export function useChangeOrderConsoleChanges(args: {
   }, [units]);
 
   return useMemo(
-    () => ({ ...changes, reviewRevisionNumByUnitId, unplannedReasonBySpaceId, stageChangesStatus, heads, headDataOf: unitDataFor }),
-    [changes, reviewRevisionNumByUnitId, unplannedReasonBySpaceId, stageChangesStatus, heads, unitDataFor],
+    () => ({ ...changes, reviewRevisionNumByUnitId, unplannedReasonBySpaceId, linkChangesBySpaceId, stageChangesStatus, heads, headDataOf: unitDataFor }),
+    [changes, reviewRevisionNumByUnitId, unplannedReasonBySpaceId, linkChangesBySpaceId, stageChangesStatus, heads, unitDataFor],
   );
 }

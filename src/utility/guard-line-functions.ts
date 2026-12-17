@@ -54,7 +54,7 @@ const scalarText = (node: unknown): string | undefined =>
     : undefined;
 
 /** One document of the stream, with the resource it holds. */
-interface StreamDocument {
+export interface StreamDocument {
   doc: Document.Parsed;
   resourceType?: string;
   /** `namespace/name`, as the server names a Kubernetes resource. */
@@ -63,7 +63,7 @@ interface StreamDocument {
   name?: string;
 }
 
-function streamDocument(doc: Document.Parsed): StreamDocument {
+export function streamDocument(doc: Document.Parsed): StreamDocument {
   const text = (path: string[]) => {
     const value = doc.getIn(path);
     return typeof value === 'string' ? value : undefined;
@@ -177,7 +177,7 @@ function associativeIndex(seq: { items: unknown[] }, body: string): number | und
  * and for a form that cannot be placed here: a pattern (`*`, `|`), a parameter (`@`), an anchor
  * (`?~h=...`), or a comment's path.
  */
-function pathOffset(doc: Document.Parsed, path: string): number | undefined {
+export function pathOffset(doc: Document.Parsed, path: string): number | undefined {
   if (!path) return undefined;
   let node: unknown = doc.contents;
   let offset: number | undefined;
