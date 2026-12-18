@@ -131,15 +131,25 @@ export function resourceConflictOf(conflict: MutationConflict): ChangeOrderResou
   };
 }
 
-/** A Link a promotion would copy into a Space, or archive there. */
+/**
+ * A Link a promotion would copy into a Space, update there with its upstream Link's changes, or
+ * archive there, or a copy there that differs from its upstream Link and keeps its values.
+ */
 export interface PromotionLinkChange {
-  /** The Link's slug: the copy's for an archive, the upstream Link's for a copy. */
+  /** The Link's slug: the copy's for an update or an archive, the upstream Link's for a copy. */
   slug: string;
-  action: 'Create' | 'Archive';
-  /** The server's reason code: `UpstreamLinkArchived` or `UpstreamLinkDeleted` for an archive. */
+  action: 'Create' | 'Update' | 'Diverged' | 'Archive';
+  /**
+   * The server's reason code: `UpstreamLinkArchived` or `UpstreamLinkDeleted` for an archive,
+   * `SlugTaken` for a copy that can't have its upstream Link's slug.
+   */
   reason?: string;
   /** Why, in the server's words: for an archive, that the Link it was copied from is archived or deleted. */
   message?: string;
+  /** For an update, the fields it changes; for a copy that differs, the fields it keeps. */
+  paths?: string[];
+  /** For an update, the fields its kept-on-merge paths hold against the upstream Link's change. */
+  withheld?: string[];
 }
 
 /** What a promote dry run says it would do to each Unit, in the shape the stage tree reads. */
@@ -248,16 +258,23 @@ export function readPromotionPreview(result: PromoteResult | undefined): StagePr
   return preview;
 }
 
-/** The Links of a Space's result that the promotion copies or archives. One that failed is reported as a failure instead. */
+const LINK_CHANGE_ACTIONS: ReadonlySet<string> = new Set(['Create', 'Update', 'Diverged', 'Archive']);
+
+/**
+ * The Links of a Space's result that the promotion copies, updates or archives, and the copies
+ * that keep values of their own. One that failed or is blocked is reported as a failure instead.
+ */
 function linkChangesOf(links: readonly PromoteLinkResult[]): PromotionLinkChange[] {
   const changes: PromotionLinkChange[] = [];
   for (const link of links) {
-    if (link.Error !== undefined || (link.Action !== 'Create' && link.Action !== 'Archive')) continue;
+    if (link.Error !== undefined || !LINK_CHANGE_ACTIONS.has(link.Action ?? '')) continue;
     changes.push({
       slug: link.Slug ?? '',
-      action: link.Action,
+      action: link.Action as PromotionLinkChange['action'],
       ...(link.Reason === undefined || link.Reason === '' ? {} : { reason: link.Reason }),
       ...(link.Message === undefined || link.Message === '' ? {} : { message: link.Message }),
+      ...(link.Paths === undefined || link.Paths.length === 0 ? {} : { paths: link.Paths }),
+      ...(link.Withheld === undefined || link.Withheld.length === 0 ? {} : { withheld: link.Withheld }),
     });
   }
   return changes;

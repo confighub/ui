@@ -1184,11 +1184,12 @@ test.describe('ChangeOrder stage card', () => {
   });
 
   /*
-   * A promotion changes a Space's Links too: it copies the Links added upstream, and archives a
-   * copy whose upstream Link was archived or deleted. The change card lists them under the
-   * outcome boxes, each named with its Space, whatever the boxes say.
+   * A promotion changes a Space's Links too: it copies the Links added upstream, applies an
+   * upstream Link's changes to its copies, and archives a copy whose upstream Link was archived
+   * or deleted. A copy that differs from its upstream Link keeps its values. The change card
+   * lists them under the outcome boxes, each named with its Space, whatever the boxes say.
    */
-  test('the Links a promotion would copy or archive are listed under the outcome boxes', async ({ page }) => {
+  test('the Links a promotion would copy, update or archive are listed under the outcome boxes', async ({ page }) => {
     const spaces = await spacesInListOrder(fx, 'prod');
     const first = spaces[0] as ChangeOrderSpace;
     await installStubs(page, fx, {
@@ -1202,8 +1203,12 @@ test.describe('ChangeOrder stage card', () => {
               Links: [
                 { Slug: 'api-to-cache', Action: 'Create' },
                 { Slug: 'api-to-queue', Action: 'Unchanged' },
+                { Slug: 'api-to-metrics', Action: 'Update', Paths: ['Labels'], Withheld: ['AutoUpdate'] },
                 ...(space.spaceId === first.spaceId
-                  ? [{ Slug: 'api-to-db', Action: 'Archive', Reason: 'UpstreamLinkArchived', Message: 'the link it was copied from is archived' }]
+                  ? [
+                      { Slug: 'api-to-db', Action: 'Archive', Reason: 'UpstreamLinkArchived', Message: 'the link it was copied from is archived' },
+                      { Slug: 'api-to-trace', Action: 'Diverged', Paths: ['ToUnit'] },
+                    ]
                   : []),
               ],
             })),
@@ -1213,9 +1218,12 @@ test.describe('ChangeOrder stage card', () => {
     await openStage(page, fx, 'prod');
     const links = page.getByTestId('stage-change-card').getByTestId('stage-link-changes');
     await expect(links).toBeVisible({ timeout: 30000 });
-    await expect(links).toContainText('2 Links');
+    await expect(links).toContainText('4 Links');
     const rows = links.getByTestId('stage-link-change');
-    await expect(rows).toHaveCount(2);
+    // Three are shown until the rest are asked for.
+    await expect(rows).toHaveCount(3);
+    await links.getByTestId('rows-more').click();
+    await expect(rows).toHaveCount(4);
     // One row for the Link copied into every Space, naming them.
     await expect(rows.nth(0)).toHaveAttribute('data-action', 'Create');
     await expect(rows.nth(0)).toContainText('api-to-cache');
@@ -1224,6 +1232,11 @@ test.describe('ChangeOrder stage card', () => {
     await expect(rows.nth(1)).toContainText('api-to-db');
     await expect(rows.nth(1)).toContainText('The Link it was copied from is archived.');
     await expect(rows.nth(1)).toContainText(first.slug);
+    // An update says what it changes and what the copy keeps on merge.
+    await expect(rows.nth(2)).toHaveAttribute('data-action', 'Update');
+    await expect(rows.nth(2)).toContainText('Takes upstream changes to Labels. Kept on merge: AutoUpdate.');
+    await expect(rows.nth(3)).toHaveAttribute('data-action', 'Diverged');
+    await expect(rows.nth(3)).toContainText('keeps its own ToUnit');
     await shoot(page, 'links-listed');
   });
 

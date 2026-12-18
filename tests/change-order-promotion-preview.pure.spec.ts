@@ -145,7 +145,7 @@ test('a Space blocked with no reason code is named by its action', () => {
   expect(readPromotionPreview(result(undefined, 'Promote')).unplannedReasonBySpaceId.size).toBe(0);
 });
 
-test('the Links a promotion would copy or archive are kept per Space, and not those it leaves or fails on', () => {
+test('the Links a promotion would copy, update or archive are kept per Space, and not those it leaves or fails on', () => {
   const preview = readPromotionPreview({
     DryRun: true,
     Spaces: [
@@ -158,6 +158,9 @@ test('the Links a promotion would copy or archive are kept per Space, and not th
           { Slug: 'api-to-queue', Action: 'Unchanged', Reason: 'Adopted' },
           { Slug: 'api-to-far', Action: 'Skip', Reason: 'TargetUnitMissing' },
           { Slug: 'api-to-log', Action: 'Create', Error: { Message: 'refused' } },
+          { Slug: 'api-to-metrics', Action: 'Update', Paths: ['Labels'], Withheld: ['AutoUpdate'] },
+          { Slug: 'api-to-trace', Action: 'Diverged', Paths: ['ToUnit'] },
+          { Slug: 'api-to-mail', Action: 'Blocked', Error: { Message: 'holds a change the link has not taken' } },
         ],
       },
       { SpaceID: 'prod-us', Action: 'Promote', Links: [{ Slug: 'api-to-queue', Action: 'Unchanged' }] },
@@ -167,6 +170,8 @@ test('the Links a promotion would copy or archive are kept per Space, and not th
     'prod-eu': [
       { slug: 'api-to-db', action: 'Archive', reason: 'UpstreamLinkArchived', message: 'the link it was copied from is archived' },
       { slug: 'api-to-cache', action: 'Create' },
+      { slug: 'api-to-metrics', action: 'Update', paths: ['Labels'], withheld: ['AutoUpdate'] },
+      { slug: 'api-to-trace', action: 'Diverged', paths: ['ToUnit'] },
     ],
   });
 });

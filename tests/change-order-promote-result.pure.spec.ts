@@ -88,10 +88,10 @@ test('a Space whose only change archives Links counts as written', () => {
   });
   expect(summary.failures).toEqual([]);
   expect(summary.writtenSpaceCount).toBe(1);
-  expect(summary.linkChanges).toEqual({ copied: 0, archived: 1 });
+  expect(summary.linkChanges).toEqual({ copied: 0, updated: 0, archived: 1 });
 });
 
-test('the Links a promotion copied and archived are counted, and not one that failed or stayed', () => {
+test('the Links a promotion copied, updated and archived are counted, and not one that failed, stayed or kept its values', () => {
   const summary = summarisePromote({
     Spaces: [
       {
@@ -104,11 +104,14 @@ test('the Links a promotion copied and archived are counted, and not one that fa
           { Action: 'Create', Slug: 'app-to-cache' },
           { Action: 'Create', Slug: 'app-to-queue', Error: { Message: 'refused' } },
           { Action: 'Unchanged', Slug: 'app-to-log' },
+          { Action: 'Update', Slug: 'app-to-metrics', Paths: ['Labels'] },
+          { Action: 'Diverged', Slug: 'app-to-trace', Paths: ['ToUnit'] },
+          { Action: 'Blocked', Slug: 'app-to-mail', Error: { Message: 'holds a change the link has not taken' } },
         ],
       },
     ],
   });
-  expect(summary.linkChanges).toEqual({ copied: 2, archived: 1 });
+  expect(summary.linkChanges).toEqual({ copied: 2, updated: 1, archived: 1 });
 });
 
 test('a 207 is told apart from a failure: what landed is named as landed', () => {
@@ -767,12 +770,20 @@ test('promoteAndRelease reports a failed release as failed, even after a promote
   expect(promoteAnnouncement('dev', result)).toBe(failedRelease.message);
 });
 
-test('a promotion that copied or archived Links says so after it says it promoted', () => {
-  expect(promoteAnnouncement('prod', { ok: true, message: '', linkChanges: { copied: 0, archived: 2 } })).toBe('Promoted to prod. Archived 2 Links.');
-  expect(promoteAnnouncement('prod', { ok: true, message: '', linkChanges: { copied: 1, archived: 1 } })).toBe(
+test('a promotion that copied, updated or archived Links says so after it says it promoted', () => {
+  expect(promoteAnnouncement('prod', { ok: true, message: '', linkChanges: { copied: 0, updated: 0, archived: 2 } })).toBe(
+    'Promoted to prod. Archived 2 Links.',
+  );
+  expect(promoteAnnouncement('prod', { ok: true, message: '', linkChanges: { copied: 1, updated: 0, archived: 1 } })).toBe(
     'Promoted to prod. Copied 1 Link and archived 1 Link.',
   );
-  const released = promoteAndReleaseResult({ ok: true, message: '', linkChanges: { copied: 1, archived: 0 } }, { ok: true, message: '' });
+  expect(promoteAnnouncement('prod', { ok: true, message: '', linkChanges: { copied: 1, updated: 3, archived: 1 } })).toBe(
+    'Promoted to prod. Copied 1 Link, updated 3 Links and archived 1 Link.',
+  );
+  const released = promoteAndReleaseResult(
+    { ok: true, message: '', linkChanges: { copied: 1, updated: 0, archived: 0 } },
+    { ok: true, message: '' },
+  );
   expect(promoteAnnouncement('prod', released)).toBe('Promoted to prod. Copied 1 Link.');
 });
 

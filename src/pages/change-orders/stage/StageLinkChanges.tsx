@@ -12,8 +12,8 @@ import { useCappedRows } from '../components/useCappedRows';
 import { stageLinkCopy, stageLinkRows } from './stageLinkRows';
 
 /**
- * The Links the stage's promotion would copy into its Spaces or archive there, under the
- * outcome boxes: a promotion changes a Space's Links as well as its Units. One row per
+ * The Links the stage's promotion would copy into its Spaces, update or archive there, under
+ * the outcome boxes: a promotion changes a Space's Links as well as its Units. One row per
  * Link and what happens to it, naming the Spaces it happens in, capped. Nothing is drawn
  * when it changes none.
  */
@@ -76,7 +76,7 @@ export function StageLinkChanges({
                 <Chip
                   size='small'
                   variant='outlined'
-                  label={row.action === 'Archive' ? stageLinkCopy.archive : stageLinkCopy.copy}
+                  label={stageLinkCopy.chip[row.action]}
                 />
                 <Box
                   component='span'

@@ -73,7 +73,7 @@ export interface ChangeOrderActionResult {
   planStale?: boolean;
   /** Which action produced this result, so a release failure is not worded as a promote failure. */
   action?: 'promote' | 'release';
-  /** On a promote that succeeded: the Links it copied and archived, when it did either. */
+  /** On a promote that succeeded: the Links it copied, updated and archived, when it did any. */
   linkChanges?: PromoteLinkChanges;
   /**
    * Every failed item, by the Space it failed in, for a caller that lists them
@@ -199,11 +199,12 @@ const WRITING_UNIT_ACTIONS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The Link actions that write: `Create` copies a Link, and `Archive` archives a copy whose
- * upstream Link was archived or deleted and takes the guards it set off its Unit. `Unchanged`,
- * `Skip` and `Orphaned` do not.
+ * The Link actions that write: `Create` copies a Link, `Update` applies the upstream Link's
+ * changes to its copy, and `Archive` archives a copy whose upstream Link was archived or deleted
+ * and takes the guards it set off its Unit. `Unchanged`, `Diverged` (a copy that keeps its own
+ * values), `Skip` and `Orphaned` do not.
  */
-const WRITING_LINK_ACTIONS: ReadonlySet<string> = new Set(['Create', 'Archive']);
+const WRITING_LINK_ACTIONS: ReadonlySet<string> = new Set(['Create', 'Update', 'Archive']);
 
 /**
  * One failed item of a promote or release, by the Space it failed in.
@@ -227,6 +228,7 @@ export interface PromoteFailureItem {
 /** How many Links a promotion copied and archived. */
 export interface PromoteLinkChanges {
   copied: number;
+  updated: number;
   archived: number;
 }
 
@@ -300,7 +302,7 @@ export function summarisePromote(result: PromoteResult | undefined): PromoteSumm
   let writtenSpaceCount = 0;
   let reachedSpaceCount = 0;
   let outOfScopeSpace = false;
-  const linkChanges: PromoteLinkChanges = { copied: 0, archived: 0 };
+  const linkChanges: PromoteLinkChanges = { copied: 0, updated: 0, archived: 0 };
 
   for (const space of result?.Spaces ?? []) {
     /*
@@ -353,6 +355,7 @@ export function summarisePromote(result: PromoteResult | undefined): PromoteSumm
       } else if (WRITING_LINK_ACTIONS.has(link.Action ?? '')) {
         wrote = true;
         if (link.Action === 'Create') linkChanges.copied += 1;
+        else if (link.Action === 'Update') linkChanges.updated += 1;
         else linkChanges.archived += 1;
       }
     }
@@ -588,7 +591,7 @@ export function promoteAnnouncement(stageId: string, result: ChangeOrderActionRe
   if (result.ok) {
     // After a promote and release, what the promote did is on its leg.
     const linkChanges = result.linkChanges ?? result.promoteLeg?.linkChanges;
-    const links = linkChanges === undefined ? '' : changeOrderCopy.promotedLinks(linkChanges.copied, linkChanges.archived);
+    const links = linkChanges === undefined ? '' : changeOrderCopy.promotedLinks(linkChanges);
     return links === '' ? changeOrderCopy.promotedTo(stageId) : `${changeOrderCopy.promotedTo(stageId)} ${links}`;
   }
   return result.message;
@@ -905,8 +908,8 @@ export function useChangeOrderActions(args: UseChangeOrderActionsArgs): ChangeOr
         // Every variant already had the change, so the promotion succeeded and
         // wrote nothing. Saying "Promoted" here would report a write.
         if (summary.writtenSpaceCount === 0) return NOTHING_TO_DO;
-        const { copied, archived } = summary.linkChanges;
-        return copied + archived > 0 ? { ...OK, linkChanges: summary.linkChanges } : OK;
+        const { copied, updated, archived } = summary.linkChanges;
+        return copied + updated + archived > 0 ? { ...OK, linkChanges: summary.linkChanges } : OK;
       } catch (error) {
         const status = statusOf(error);
         const gatesHolding = status === 409 ? promoteGatesHolding(promoteResultOf(error)) : null;

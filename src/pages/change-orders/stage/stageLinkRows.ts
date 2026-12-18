@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * The Links a stage's promotion would copy into its Spaces or archive there, as the rows
- * the Links box under the outcome boxes lists. A promotion changes a Space's Links as
- * well as its Units: it copies the Links added upstream, and archives a copy whose
- * upstream Link was archived or deleted, which stops what that Link wrote.
+ * The Links a stage's promotion would copy into its Spaces, update or archive there, as the
+ * rows the Links box under the outcome boxes lists. A promotion changes a Space's Links as
+ * well as its Units: it copies the Links added upstream, applies an upstream Link's changes
+ * to its copies, and archives a copy whose upstream Link was archived or deleted, which stops
+ * what that Link wrote. A copy that differs from its upstream Link keeps its values, which is
+ * listed too.
  *
  * One row per Link and what happens to it, with the Spaces it happens in: a stage that
  * copies one new Link into 54 Spaces shows one row, and the 54 names are capped.
@@ -27,19 +29,31 @@ export interface StageLinkRow {
 export const stageLinkCopy = {
   heading: 'Links',
   count: (n: number) => plural(n, 'Link'),
-  copy: 'Copy',
-  archive: 'Archive',
+  chip: { Create: 'Copy', Update: 'Update', Diverged: 'Keep', Archive: 'Archive' },
   copied: 'Copied from upstream.',
+  updated: (paths: readonly string[]) => `Takes upstream changes to ${paths.join(', ')}.`,
+  withheld: (paths: readonly string[]) => `Kept on merge: ${paths.join(', ')}.`,
+  diverged: (paths: readonly string[]) =>
+    `Differs from the Link it was copied from, and keeps its own ${paths.join(', ')}.`,
   archivedUpstream: 'The Link it was copied from is archived.',
   deletedUpstream: 'The Link it was copied from no longer exists.',
   in: 'In',
 } as const;
 
 function textOf(change: PromotionLinkChange): string {
-  if (change.action === 'Create') return stageLinkCopy.copied;
-  if (change.reason === 'UpstreamLinkArchived') return stageLinkCopy.archivedUpstream;
-  if (change.reason === 'UpstreamLinkDeleted') return stageLinkCopy.deletedUpstream;
-  return change.message ?? '';
+  const parts: string[] = [];
+  if (change.action === 'Create') parts.push(stageLinkCopy.copied);
+  else if (change.action === 'Update') {
+    if (change.paths !== undefined) parts.push(stageLinkCopy.updated(change.paths));
+    if (change.withheld !== undefined) parts.push(stageLinkCopy.withheld(change.withheld));
+  } else if (change.action === 'Diverged') parts.push(stageLinkCopy.diverged(change.paths ?? []));
+  else if (change.reason === 'UpstreamLinkArchived') parts.push(stageLinkCopy.archivedUpstream);
+  else if (change.reason === 'UpstreamLinkDeleted') parts.push(stageLinkCopy.deletedUpstream);
+  // The server's words: for a copy, which name it has instead of its upstream Link's.
+  if (change.message !== undefined && (change.action !== 'Archive' || parts.length === 0)) {
+    parts.push(change.message);
+  }
+  return parts.join(' ');
 }
 
 /** The rows, by Link slug and then action, each with its Spaces by name. */

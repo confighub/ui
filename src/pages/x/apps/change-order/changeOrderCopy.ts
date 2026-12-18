@@ -823,14 +823,19 @@ export const changeOrderCopy = {
   /** Announced when a promote succeeded and wrote something. */
   promotedTo: (stageId: string) => `Promoted to ${stageId}.`,
   /**
-   * Said after `promotedTo` when the promotion also copied Links from upstream or archived
-   * copies whose upstream Link was archived or deleted: those change the Spaces too.
+   * Said after `promotedTo` when the promotion also copied Links from upstream, updated copies
+   * with their upstream Links' changes, or archived copies whose upstream Link was archived or
+   * deleted: those change the Spaces too.
    */
-  promotedLinks: (copied: number, archived: number) => {
+  promotedLinks: ({ copied, updated, archived }: { copied: number; updated: number; archived: number }) => {
     const links = (n: number) => `${n} ${n === 1 ? 'Link' : 'Links'}`;
-    const parts = [...(copied > 0 ? [`copied ${links(copied)}`] : []), ...(archived > 0 ? [`archived ${links(archived)}`] : [])];
+    const parts = [
+      ...(copied > 0 ? [`copied ${links(copied)}`] : []),
+      ...(updated > 0 ? [`updated ${links(updated)}`] : []),
+      ...(archived > 0 ? [`archived ${links(archived)}`] : []),
+    ];
     if (parts.length === 0) return '';
-    const text = parts.join(' and ');
+    const text = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
     return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
   },
   /**
